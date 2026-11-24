@@ -1,0 +1,93 @@
+export type Permission = 'watermark:embed' | 'watermark:extract' | 'trace:read'
+export type Account = { account_id: string; permissions: Permission[] }
+export type Purpose = 'source' | 'sample'
+export type Asset = { asset_id: string; purpose: Purpose; expires_at: string }
+export type JobType = 'embed' | 'extract'
+export type JobInput =
+  | { type: 'embed'; asset_id: string; visible_watermark: boolean }
+  | { type: 'extract'; asset_id: string }
+export type JobStatus = 'queued' | 'running' | 'succeeded' | 'failed'
+export type AcceptedJob = { job_id: string; status: JobStatus; location: string }
+export type JobError = { code: string; message: string }
+export type EmbedResult = { artifact_id: string; artifact_expires_at: string; trace_id: string }
+export type Match = { trace_id: string; start_ms: number | null; end_ms: number | null }
+export type ExtractResult = {
+  decode_status: 'candidate_found' | 'not_detected' | 'inconclusive'
+  matches: Match[]
+}
+export type Job = { job_id: string; progress: number | null } & (
+  | { type: JobType; status: 'queued' | 'running'; result: null; error: null }
+  | { type: JobType; status: 'failed'; result: null; error: JobError }
+  | { type: 'embed'; status: 'succeeded'; result: EmbedResult; error: null }
+  | { type: 'extract'; status: 'succeeded'; result: ExtractResult; error: null }
+)
+export type TraceRecord = {
+  trace_id: string
+  asset_id: string
+  issued_at: string
+  artifact_ready_at: string
+  requested_by: { account_id: string; permissions_at_request: Permission[] }
+}
+export type Fetcher = (url: string, init?: RequestInit) => Promise<Response>
+
+export class ApiError extends Error {
+  constructor(public status: number, public code: string, message: string) {
+    super(message)
+    this.name = 'ApiError'
+  }
+}
+
+export function createApi(request: Fetcher) {
+  const prefix = '/api/v1'
+
+  async function send(url: string, init?: RequestInit) {
+    const response = await request(url, init)
+    if (!response.ok) {
+      const body = await response.json().catch(() => null)
+      throw new ApiError(
+        response.status,
+        body?.error?.code ?? 'request_failed',
+        body?.error?.message ?? '请求未完成，请稍后重试。',
+      )
+    }
+    return response
+  }
+
+  async function json<T>(url: string, init?: RequestInit): Promise<T> {
+    return (await send(url, init)).json()
+  }
+
+  return {
+    me: () => json<Account>(prefix + '/me'),
+    upload(file: File, purpose: Purpose) {
+      const form = new FormData()
+      form.append('file', file)
+      form.append('purpose', purpose)
+      return json<Asset>(prefix + '/assets', { method: 'POST', body: form })
+    },
+    async submit(input: JobInput, key: string): Promise<AcceptedJob> {
+      const response = await send(prefix + '/jobs', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key },
+        body: JSON.stringify(input),
+      })
+      const job: Omit<AcceptedJob, 'location'> = await response.json()
+      const fallback = prefix + '/jobs/' + encodeURIComponent(job.job_id)
+      const location = response.headers.get('Location')
+      return { ...job, location: location === fallback ? location : fallback }
+    },
+    job: (location: string) => json<Job>(location),
+    trace: (id: string) => json<TraceRecord>(prefix + '/traces/' + encodeURIComponent(id)),
+    async artifact(id: string) {
+      const response = await send(prefix + '/artifacts/' + encodeURIComponent(id))
+      const disposition = response.headers.get('Content-Disposition') ?? ''
+      const plainName = /filename="?([^";]+)"?/i.exec(disposition)?.[1]
+      const encodedName = /filename\*=UTF-8''([^;]+)/i.exec(disposition)?.[1]
+      let filename = plainName ?? 'watermarked-video.mp4'
+      if (encodedName) {
+        try { filename = decodeURIComponent(encodedName.trim()) } catch { /* Use plain name. */ }
+      }
+      return { blob: await response.blob(), filename }
+    },
+  }
+}

@@ -1,0 +1,2 @@
+# MP4 路径相对于 public/。例如 demo_video: "videos/测试录像.mp4"
+demo_video: null

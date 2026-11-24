@@ -1,0 +1,290 @@
+import { useRef, useState, type FormEvent, type ReactNode } from 'react'
+import {
+  ArrowRight, Check, CircleAlert, Download, FileVideo, Fingerprint, FlaskConical,
+  LoaderCircle, ScanLine, Search, ShieldCheck, UploadCloud, X,
+} from 'lucide-react'
+import { ApiError, type Asset, type Job, type JobInput, type JobType, type TraceRecord } from './api'
+import { fetchDemoVideo } from './demo-video'
+import { api, demoTraceId, setDemoScenario, type JobEntry, type Scenario } from './mock'
+
+const dateFormat = new Intl.DateTimeFormat('zh-CN', {
+  year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false,
+})
+export const formatDate = (value: string | number) => dateFormat.format(new Date(value))
+export const jobLabels = { embed: '加水印导出', extract: '样本提取' }
+const jobStates = { queued: '排队中', running: '处理中', succeeded: '已完成', failed: '处理失败' }
+const decodeLabels = { candidate_found: '发现候选编号', not_detected: '未检出水印', inconclusive: '无法确认' }
+
+export function Status({ job }: { job: Job }) {
+  const hasDecode = job.status === 'succeeded' && job.type === 'extract'
+  return <span className={['status', hasDecode ? job.result.decode_status : job.status].join(' ')}>
+    <i />{hasDecode ? decodeLabels[job.result.decode_status] : jobStates[job.status]}
+  </span>
+}
+
+export function Notice({ children, error = false }: { children: ReactNode; error?: boolean }) {
+  const Icon = error ? CircleAlert : FlaskConical
+  return <div className={error ? 'notice error' : 'notice'} role={error ? 'alert' : undefined}>
+    <Icon size={17} /><div>{children}</div>
+  </div>
+}
+
+const message = (error: unknown) => error instanceof ApiError ? error.message : '操作未完成，请重试。'
+
+function timeRange(start: number | null, end: number | null) {
+  if (start === null && end === null) return '片段位置未知'
+  const seconds = (ms: number | null) => ms === null ? '未知' : (ms / 1000).toFixed(2) + ' 秒'
+  return seconds(start) + ' – ' + seconds(end)
+}
+
+export function JobResult({ job, onTrace, canTrace }: { job: Job; onTrace: (id: string) => void; canTrace: boolean }) {
+  const [downloading, setDownloading] = useState(false)
+  const [downloadIssue, setDownloadIssue] = useState('')
+
+  async function download(id: string) {
+    setDownloading(true)
+    setDownloadIssue('')
+    try {
+      const { blob, filename } = await api.artifact(id)
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = filename
+      link.click()
+      window.setTimeout(() => URL.revokeObjectURL(url), 5000)
+    } catch (error) {
+      setDownloadIssue(message(error))
+    } finally {
+      setDownloading(false)
+    }
+  }
+
+  if (job.status === 'failed') return <Notice error>{job.error.message}</Notice>
+  if (job.status !== 'succeeded') return <div className="progress-block" role="status">
+    <Status job={job} />
+    <progress aria-label="任务进度" max={100} value={job.progress ?? undefined} />
+    {job.progress !== null && <span>{job.progress}%</span>}
+  </div>
+
+  if (job.type === 'embed') {
+    const result = job.result
+    return <section className="result-block">
+      <div className="row"><Check className="success-icon" size={22} /><h3>演示成品已就绪</h3></div>
+      <dl className="record-grid">
+        <div><dt>模拟溯源编号</dt><dd className="mono">{result.trace_id}</dd></div>
+        <div><dt>成品到期时间</dt><dd>{formatDate(result.artifact_expires_at)}</dd></div>
+      </dl>
+      <div className="actions">
+        <button className="button primary" onClick={() => void download(result.artifact_id)} disabled={downloading}>
+          {downloading ? <LoaderCircle size={17} className="spin" /> : <Download size={17} />} 下载演示 MP4
+        </button>
+        {canTrace && <button className="button secondary" onClick={() => onTrace(result.trace_id)}>查看登记<ArrowRight size={16} /></button>}
+      </div>
+      {downloadIssue && <Notice error>{downloadIssue}</Notice>}
+    </section>
+  }
+
+  const result = job.result
+  return <section className="result-block">
+    <Status job={job} />
+    {result.decode_status === 'not_detected' && <p>当前样本未检出水印，可尝试提交更长或更清晰的片段。</p>}
+    {result.decode_status === 'inconclusive' && <p>当前片段不足以确认编号，需要结合其他样本核对。</p>}
+    {result.matches.map((match, index) => <div className="match" key={index}>
+      <Fingerprint size={22} />
+      <div><strong className="mono">{match.trace_id}</strong><small>{timeRange(match.start_ms, match.end_ms)}</small></div>
+      {canTrace && <button className="button secondary" onClick={() => onTrace(match.trace_id)}>查档<ArrowRight size={16} /></button>}
+    </div>)}
+    {result.matches.length > 0 && <p className="muted">候选编号及片段位置来自模拟结果。身份与分发记录以查档结果和人工核对为准。</p>}
+  </section>
+}
+
+const scenarioOptions: Record<Scenario, string> = {
+  candidate_found: '发现已登记编号',
+  unregistered: '发现未登记编号',
+  not_detected: '未检出水印',
+  inconclusive: '无法确认',
+  failed: '处理失败',
+}
+
+type Retry = { file: File; key: string; asset?: Asset; input?: JobInput; location?: string; submittedAt: number }
+
+export function TaskForm({ type, onJob, onTrace, allowed, canTrace }: {
+  type: JobType
+  onJob: (entry: JobEntry) => void
+  onTrace: (id: string) => void
+  allowed: boolean
+  canTrace: boolean
+}) {
+  const [file, setFile] = useState<File>()
+  const [visible, setVisible] = useState(false)
+  const [scenario, setScenario] = useState<Scenario>('candidate_found')
+  const [dragging, setDragging] = useState(false)
+  const [loadingDemo, setLoadingDemo] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [issue, setIssue] = useState('')
+  const [job, setJob] = useState<Job>()
+  const retry = useRef<Retry | null>(null)
+  const read = type === 'extract'
+  const locked = loadingDemo || busy || !allowed
+
+  function clearResult() {
+    retry.current = null
+    setJob(undefined)
+    setIssue('')
+  }
+
+  function choose(candidate?: File) {
+    if (!candidate) return
+    clearResult()
+    setFile(undefined)
+    if (!candidate.size || (!candidate.type.startsWith('video/') && !/\.(mp4|mov|mkv|webm|avi|ts|m4v|mpeg|mpg|wmv|dav|h264)$/i.test(candidate.name))) {
+      setIssue('请选择可供处理的非空视频文件。')
+      return
+    }
+    setFile(candidate)
+  }
+
+  async function useDemo() {
+    setLoadingDemo(true)
+    setIssue('')
+    try {
+      const { response, filename } = await fetchDemoVideo()
+      choose(new File([await response.blob()], filename, { type: 'video/mp4' }))
+    } catch (error) {
+      setIssue(error instanceof Error ? error.message : '演示文件暂时无法载入。')
+    } finally {
+      setLoadingDemo(false)
+    }
+  }
+
+  async function submit(event: FormEvent) {
+    event.preventDefault()
+    if (!file || locked) return
+    setBusy(true)
+    setIssue('')
+    setJob(undefined)
+    const attempt = retry.current ?? { file, key: crypto.randomUUID(), submittedAt: Date.now() }
+    retry.current = attempt
+    try {
+      attempt.asset ??= await api.upload(attempt.file, read ? 'sample' : 'source')
+      if (read) setDemoScenario(attempt.asset.asset_id, scenario)
+      attempt.input ??= read ? { type: 'extract', asset_id: attempt.asset.asset_id }
+        : { type: 'embed', asset_id: attempt.asset.asset_id, visible_watermark: visible }
+      if (!attempt.location) attempt.location = (await api.submit(attempt.input, attempt.key)).location
+      // Poll the same job after an interrupted status request.
+      for (;;) {
+        const next = await api.job(attempt.location)
+        setJob(next)
+        onJob({ job: next, filename: attempt.file.name, submittedAt: attempt.submittedAt })
+        if (next.status === 'failed' || next.status === 'succeeded') break
+        await new Promise<void>((resolve) => window.setTimeout(resolve, 450))
+      }
+      retry.current = null
+    } catch (error) {
+      if (error instanceof ApiError && [404, 409, 413, 422].includes(error.status)) retry.current = null
+      setIssue(message(error))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return <div className="workspace-grid">
+    <section className="panel workflow">
+      <div className="panel-title"><h2>{read ? '上传待查视频' : '导入录像'}</h2></div>
+      <form onSubmit={(event) => void submit(event)}>
+        <label className={'dropzone' + (dragging ? ' dragging' : '') + (locked ? ' locked' : '')}
+          onDragOver={(event) => { event.preventDefault(); if (!locked) setDragging(true) }}
+          onDragLeave={() => setDragging(false)}
+          onDrop={(event) => { event.preventDefault(); setDragging(false); if (!locked) choose(event.dataTransfer.files[0]) }}>
+          <input type="file" disabled={locked} aria-label={read ? '选择待查视频' : '选择录像'}
+            onChange={(event) => { choose(event.currentTarget.files?.[0]); event.currentTarget.value = '' }} />
+          <span className="upload-icon"><UploadCloud size={25} /></span>
+          <strong>点击选择文件，或拖放视频到此处</strong><small>单次处理一个视频文件</small>
+        </label>
+        {file && <div className="selected-file">
+          <FileVideo size={21} /><div><strong>{file.name}</strong><small>{(file.size / 1024).toFixed(1)} KB</small></div>
+          <button type="button" className="icon-button" aria-label="移除文件" disabled={locked}
+            onClick={() => { setFile(undefined); clearResult() }}><X size={18} /></button>
+        </div>}
+        {!file && <button type="button" className="text-button demo-select" disabled={locked} onClick={() => void useDemo()}>
+          {loadingDemo ? '载入中…' : '使用演示录像'} <ArrowRight size={16} />
+        </button>}
+        {read ? <label className="form-option"><span>模拟提取结果</span>
+          <select disabled={locked} value={scenario} onChange={(event) => {
+            setScenario(event.target.value as Scenario); clearResult()
+          }}>{Object.entries(scenarioOptions).map(([key, label]) => <option value={key} key={key}>{label}</option>)}</select>
+        </label> : <label className="form-option switch-option">
+          <span><strong>叠加显性水印</strong><small>隐形水印始终添加</small></span>
+          <input type="checkbox" role="switch" className="switch" checked={visible} disabled={locked}
+            onChange={(event) => { setVisible(event.target.checked); clearResult() }} />
+        </label>}
+        {!allowed && <Notice error>当前账号没有此操作权限。</Notice>}
+        {issue && <Notice error>{issue}</Notice>}
+        <div className="actions">
+          <button className="button primary" type="submit" disabled={!file || locked}>
+            {busy ? <LoaderCircle size={17} className="spin" /> : read ? <ScanLine size={17} /> : <ShieldCheck size={17} />}
+            {busy ? '任务处理中…' : issue && retry.current ? '重试请求' : read ? '开始模拟提取' : '生成演示成品'}
+          </button>
+        </div>
+      </form>
+    </section>
+    <section className="panel job-output">
+      <div className="panel-title"><h2>{read ? '提取结果' : '导出结果'}</h2></div>
+      {job ? <JobResult key={job.job_id} job={job} onTrace={onTrace} canTrace={canTrace} />
+        : <div className="empty"><span className="upload-icon">{read ? <Fingerprint size={24} /> : <FileVideo size={24} />}</span>
+          <p>{busy ? '正在提交任务…' : read ? '提交样本后在这里查看提取结果' : '生成后在这里查看编号并下载成品'}</p></div>}
+    </section>
+  </div>
+}
+
+export function TraceLookup({ initial, allowed }: { initial: string; allowed: boolean }) {
+  const [value, setValue] = useState(initial)
+  const [record, setRecord] = useState<TraceRecord>()
+  const [issue, setIssue] = useState('')
+  const [loading, setLoading] = useState(false)
+
+  async function submit(event: FormEvent) {
+    event.preventDefault()
+    if (!value.trim() || loading || !allowed) return
+    setRecord(undefined)
+    setIssue('')
+    setLoading(true)
+    try {
+      setRecord(await api.trace(value.trim()))
+    } catch (error) {
+      setIssue(message(error))
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  return <section className="panel trace-panel">
+    <div className="panel-title"><h2>查询登记记录</h2></div>
+    <form onSubmit={(event) => void submit(event)}>
+      <label htmlFor="trace-input">溯源编号</label>
+      <div className="search-row">
+        <input id="trace-input" value={value} disabled={loading || !allowed} placeholder="输入完整编号"
+          onChange={(event) => { setValue(event.target.value); setIssue(''); setRecord(undefined) }} />
+        <button className="button primary" type="submit" disabled={!value.trim() || loading || !allowed}>
+          {loading ? <LoaderCircle className="spin" size={17} /> : <Search size={17} />} 查询
+        </button>
+      </div>
+      <button className="text-button demo-select" type="button" disabled={loading || !allowed}
+        onClick={() => { setValue(demoTraceId); setIssue(''); setRecord(undefined) }}>填入演示编号</button>
+    </form>
+    {!allowed && <Notice error>当前账号没有溯源查档权限。</Notice>}
+    {issue && <Notice error>{issue}</Notice>}
+    {record && <section className="record" aria-live="polite">
+      <div className="row"><Check className="success-icon" size={22} /><h3>已找到模拟登记记录</h3></div>
+      <dl className="record-grid">
+        <div><dt>溯源编号</dt><dd className="mono">{record.trace_id}</dd></div>
+        <div><dt>素材编号</dt><dd className="mono">{record.asset_id}</dd></div>
+        <div><dt>申请账号</dt><dd>{record.requested_by.account_id}</dd></div>
+        <div><dt>申请时权限</dt><dd className="mono">{record.requested_by.permissions_at_request.join('、') || '无'}</dd></div>
+        <div><dt>编号签发时间</dt><dd>{formatDate(record.issued_at)}</dd></div>
+        <div><dt>成品就绪时间</dt><dd>{formatDate(record.artifact_ready_at)}</dd></div>
+      </dl>
+      <Notice>查档显示该副本的生成记录。实际写盘或外发时间需结合终端审计核对。</Notice>
+    </section>}
+  </section>
+}
