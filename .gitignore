@@ -4,3 +4,4 @@ dist/
 *.tsbuildinfo
 /public/videos/
 /public/**/*.[mM][pP]4
+AGENTS.md
