@@ -1,5 +1,5 @@
 import {
-  createApi, maxUploadBytes, supportedVideoExtensions, type Account, type Asset,
+  createApi, hasSupportedVideoExtension, maxUploadBytes, type Account, type Asset,
   type EmbedResult, type Fetcher, type Job, type JobInput, type Permission, type TraceRecord,
 } from './api'
 import { fetchDemoVideo } from './demo-video'
@@ -141,8 +141,7 @@ export const mockFetch: Fetcher = async (url, init) => {
     if (!owner.permissions.includes(jobPermission(purpose === 'source' ? 'embed' : 'extract'))) return forbidden()
     if (file.size > maxUploadBytes) return error(413, 'file_too_large', '单个视频文件不能超过 512 MiB。')
     // The mock uses the file name and MIME type to stand in for server-side media probing.
-    const extension = /\.([^.]+)$/.exec(file.name)?.[1].toLowerCase() ?? ''
-    if (!supportedVideoExtensions.includes(extension)) {
+    if (!hasSupportedVideoExtension(file.name)) {
       if (file.type.startsWith('video/')) return error(415, 'unsupported_media', '首轮联调支持 MP4、MOV 或 MKV。')
       return error(422, 'media_probe_failed', '无法识别该文件或未找到视频轨。')
     }

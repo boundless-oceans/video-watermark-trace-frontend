@@ -3,7 +3,10 @@ import {
   ArrowRight, Check, CircleAlert, Download, FileVideo, Fingerprint, FlaskConical,
   LoaderCircle, ScanLine, Search, ShieldCheck, UploadCloud, X,
 } from 'lucide-react'
-import { ApiError, type Asset, type Job, type JobInput, type JobType, type TraceRecord } from './api'
+import {
+  ApiError, hasSupportedVideoExtension, maxUploadBytes, supportedVideoExtensions,
+  type Asset, type Job, type JobInput, type JobType, type TraceRecord,
+} from './api'
 import { fetchDemoVideo } from './demo-video'
 import { api, demoTraceId, setDemoScenario, type JobEntry, type Scenario } from './mock'
 
@@ -107,6 +110,14 @@ const scenarioOptions: Record<Scenario, string> = {
 }
 
 type Retry = { file: File; key: string; asset?: Asset; input?: JobInput; location?: string; submittedAt: number }
+const acceptedFiles = supportedVideoExtensions.map((extension) => '.' + extension).join(',')
+const supportedFormats = supportedVideoExtensions.map((extension) => extension.toUpperCase()).join('、')
+const uploadLimit = (maxUploadBytes / 1024 ** 2) + ' MiB'
+const fileIssues: Record<string, string> = {
+  file_too_large: '文件超过 ' + uploadLimit + '，请选择更小的视频或先截取所需片段。',
+  unsupported_media: '请选择 ' + supportedFormats + ' 文件，视频编码须为 H.264 或 H.265。',
+  media_probe_failed: '无法识别视频流，请确认文件能播放后重新选择。',
+}
 
 export function TaskForm({ type, onJob, onTrace, allowed, canTrace }: {
   type: JobType
@@ -137,8 +148,16 @@ export function TaskForm({ type, onJob, onTrace, allowed, canTrace }: {
     if (!candidate) return
     clearResult()
     setFile(undefined)
-    if (!candidate.size || (!candidate.type.startsWith('video/') && !/\.(mp4|mov|mkv|webm|avi|ts|m4v|mpeg|mpg|wmv|dav|h264)$/i.test(candidate.name))) {
+    if (!candidate.size) {
       setIssue('请选择可供处理的非空视频文件。')
+      return
+    }
+    if (candidate.size > maxUploadBytes) {
+      setIssue(fileIssues.file_too_large)
+      return
+    }
+    if (!hasSupportedVideoExtension(candidate.name)) {
+      setIssue(fileIssues.unsupported_media)
       return
     }
     setFile(candidate)
@@ -181,7 +200,15 @@ export function TaskForm({ type, onJob, onTrace, allowed, canTrace }: {
       }
       retry.current = null
     } catch (error) {
-      if (error instanceof ApiError && [404, 409, 413, 422].includes(error.status)) retry.current = null
+      const fileIssue = error instanceof ApiError && !attempt.asset
+        && Object.hasOwn(fileIssues, error.code) ? fileIssues[error.code] : undefined
+      if (fileIssue) {
+        setFile(undefined)
+        retry.current = null
+        setIssue(fileIssue)
+        return
+      }
+      if (error instanceof ApiError && [401, 403, 404, 409, 413, 415, 422].includes(error.status)) retry.current = null
       setIssue(message(error))
     } finally {
       setBusy(false)
@@ -196,10 +223,11 @@ export function TaskForm({ type, onJob, onTrace, allowed, canTrace }: {
           onDragOver={(event) => { event.preventDefault(); if (!locked) setDragging(true) }}
           onDragLeave={() => setDragging(false)}
           onDrop={(event) => { event.preventDefault(); setDragging(false); if (!locked) choose(event.dataTransfer.files[0]) }}>
-          <input type="file" disabled={locked} aria-label={read ? '选择待查视频' : '选择录像'}
+          <input type="file" accept={acceptedFiles} disabled={locked} aria-label={read ? '选择待查视频' : '选择录像'}
             onChange={(event) => { choose(event.currentTarget.files?.[0]); event.currentTarget.value = '' }} />
           <span className="upload-icon"><UploadCloud size={25} /></span>
-          <strong>点击选择文件，或拖放视频到此处</strong><small>单次处理一个视频文件</small>
+          <strong>点击选择文件，或拖放视频到此处</strong>
+          <small>{supportedFormats} · 单个文件不超过 {uploadLimit}</small>
         </label>
         {file && <div className="selected-file">
           <FileVideo size={21} /><div><strong>{file.name}</strong><small>{(file.size / 1024).toFixed(1)} KB</small></div>
