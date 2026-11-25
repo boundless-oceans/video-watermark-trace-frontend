@@ -4,11 +4,12 @@ export type Purpose = 'source' | 'sample'
 export type Asset = { asset_id: string; purpose: Purpose; expires_at: string }
 export type JobType = 'embed' | 'extract'
 export type JobInput =
-  | { type: 'embed'; asset_id: string; visible_watermark: boolean }
-  | { type: 'extract'; asset_id: string }
+  | { type: 'embed'; asset_id: string; visible_watermark?: boolean }
+  | { type: 'extract'; asset_id: string; visible_watermark?: never }
 export type JobStatus = 'queued' | 'running' | 'succeeded' | 'failed'
-export type AcceptedJob = { job_id: string; status: JobStatus; location: string }
+export type AcceptedJob = { job_id: string; status: JobStatus }
 export type JobError = { code: string; message: string }
+type ApiErrorResponse = { error: JobError }
 export type EmbedResult = { artifact_id: string; artifact_expires_at: string; trace_id: string }
 export type Match = { trace_id: string; start_ms: number | null; end_ms: number | null }
 export type ExtractResult = {
@@ -43,7 +44,7 @@ export function createApi(request: Fetcher) {
   async function send(url: string, init?: RequestInit) {
     const response = await request(url, init)
     if (!response.ok) {
-      const body = await response.json().catch(() => null)
+      const body: ApiErrorResponse | null = await response.json().catch(() => null)
       throw new ApiError(
         response.status,
         body?.error?.code ?? 'request_failed',
@@ -65,13 +66,13 @@ export function createApi(request: Fetcher) {
       form.append('purpose', purpose)
       return json<Asset>(prefix + '/assets', { method: 'POST', body: form })
     },
-    async submit(input: JobInput, key: string): Promise<AcceptedJob> {
+    async submit(input: JobInput, key: string) {
       const response = await send(prefix + '/jobs', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key },
         body: JSON.stringify(input),
       })
-      const job: Omit<AcceptedJob, 'location'> = await response.json()
+      const job: AcceptedJob = await response.json()
       const fallback = prefix + '/jobs/' + encodeURIComponent(job.job_id)
       const location = response.headers.get('Location')
       return { ...job, location: location === fallback ? location : fallback }
