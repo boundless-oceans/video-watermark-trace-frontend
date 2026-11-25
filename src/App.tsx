@@ -5,7 +5,7 @@ import {
   ShieldCheck, X,
 } from 'lucide-react'
 import type { Account } from './api'
-import { api, demoEntries, type JobEntry } from './mock'
+import { createDemoApi, demoEntries, type DemoRole, type JobEntry } from './mock'
 import { formatDate, JobResult, jobLabels, Notice, Status, TaskForm, TraceLookup } from './views'
 
 const navigation = {
@@ -79,8 +79,15 @@ function Dashboard({ entries, navigate, onDetail }: {
 }
 
 export default function App() {
+  const [role, setRole] = useState<DemoRole>('operator')
+
+  return <Workspace key={role} role={role} onRoleChange={setRole} />
+}
+
+function Workspace({ role, onRoleChange }: { role: DemoRole; onRoleChange: (role: DemoRole) => void }) {
+  const [api] = useState(() => createDemoApi(role))
   const [view, setView] = useState<View>('overview')
-  const [entries, setEntries] = useState(demoEntries)
+  const [entries, setEntries] = useState(() => role === 'operator' ? demoEntries : [])
   const [account, setAccount] = useState<Account>()
   const [accountError, setAccountError] = useState(false)
   const [traceTarget, setTraceTarget] = useState({ id: '', sequence: 0 })
@@ -93,7 +100,7 @@ export default function App() {
     api.me().then((profile) => { if (active) setAccount(profile) })
       .catch(() => { if (active) setAccountError(true) })
     return () => { active = false }
-  }, [])
+  }, [api])
 
   useEffect(() => {
     if (detailId && !dialog.current?.open) dialog.current?.showModal()
@@ -141,7 +148,12 @@ export default function App() {
       <header className="topbar">
         <div className="breadcrumbs"><span>工作区</span><ChevronRight size={14} /><strong>{navigation[view].label}</strong></div>
         <div className="topbar-right"><span className="mode"><i />模拟模式</span><div className="account">
-          <span className="avatar" aria-hidden="true">演</span><span>{account?.account_id ?? '演示账号'}</span>
+          <select aria-label="模拟账号" title={account?.account_id} value={role}
+            onChange={(event) => onRoleChange(event.target.value as DemoRole)}>
+            <option value="operator">全部权限</option>
+            <option value="exporter">导出账号</option>
+            <option value="investigator">调查账号</option>
+          </select>
         </div></div>
       </header>
       <main>
@@ -150,14 +162,14 @@ export default function App() {
           <h1>{navigation[view].label}</h1><p>{pageDescriptions[view]}</p>
         </div>}
         <div hidden={view !== 'embed'}>
-          <TaskForm type="embed" onJob={upsert} onTrace={openTrace}
+          <TaskForm api={api} type="embed" onJob={upsert} onTrace={openTrace}
             allowed={account?.permissions.includes('watermark:embed') ?? false} canTrace={canTrace} />
         </div>
         <div hidden={view !== 'extract'}>
-          <TaskForm type="extract" onJob={upsert} onTrace={openTrace}
+          <TaskForm api={api} type="extract" onJob={upsert} onTrace={openTrace}
             allowed={account?.permissions.includes('watermark:extract') ?? false} canTrace={canTrace} />
         </div>
-        {view === 'trace' && <TraceLookup key={traceTarget.sequence} initial={traceTarget.id} allowed={canTrace} />}
+        {view === 'trace' && <TraceLookup key={traceTarget.sequence} api={api} initial={traceTarget.id} allowed={canTrace} />}
         <footer><ShieldCheck size={16} /> 模拟模式下，所选视频仅用于本机演示，成品和查档结果均为模拟数据。</footer>
       </main>
     </div>
@@ -167,7 +179,7 @@ export default function App() {
           <p>提交时间 {formatDate(detail.submittedAt)}</p></div>
           <button className="icon-button" type="button" aria-label="关闭详情" onClick={() => dialog.current?.close()}><X size={21} /></button>
         </div>
-        <JobResult key={detail.job.job_id} job={detail.job} onTrace={openTrace} canTrace={canTrace} />
+        <JobResult key={detail.job.job_id} api={api} job={detail.job} onTrace={openTrace} canTrace={canTrace} />
       </>}
     </dialog>
   </div>

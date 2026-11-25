@@ -5,10 +5,10 @@ import {
 } from 'lucide-react'
 import {
   ApiError, hasSupportedVideoExtension, maxUploadBytes, supportedVideoExtensions,
-  type Asset, type Job, type JobInput, type JobType, type TraceRecord,
+  type ApiClient, type Asset, type Job, type JobInput, type JobType, type TraceRecord,
 } from './api'
 import { fetchDemoVideo } from './demo-video'
-import { api, demoTraceId, setDemoScenario, type JobEntry, type Scenario } from './mock'
+import { demoTraceId, setDemoScenario, type JobEntry, type Scenario } from './mock'
 
 const dateFormat = new Intl.DateTimeFormat('zh-CN', {
   year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false,
@@ -40,7 +40,12 @@ function timeRange(start: number | null, end: number | null) {
   return seconds(start) + ' – ' + seconds(end)
 }
 
-export function JobResult({ job, onTrace, canTrace }: { job: Job; onTrace: (id: string) => void; canTrace: boolean }) {
+export function JobResult({ api, job, onTrace, canTrace }: {
+  api: ApiClient
+  job: Job
+  onTrace: (id: string) => void
+  canTrace: boolean
+}) {
   const [downloading, setDownloading] = useState(false)
   const [downloadIssue, setDownloadIssue] = useState('')
 
@@ -119,7 +124,8 @@ const fileIssues: Record<string, string> = {
   media_probe_failed: '无法识别视频流，请确认文件能播放后重新选择。',
 }
 
-export function TaskForm({ type, onJob, onTrace, allowed, canTrace }: {
+export function TaskForm({ api, type, onJob, onTrace, allowed, canTrace }: {
+  api: ApiClient
   type: JobType
   onJob: (entry: JobEntry) => void
   onTrace: (id: string) => void
@@ -258,14 +264,14 @@ export function TaskForm({ type, onJob, onTrace, allowed, canTrace }: {
     </section>
     <section className="panel job-output">
       <div className="panel-title"><h2>{read ? '提取结果' : '导出结果'}</h2></div>
-      {job ? <JobResult key={job.job_id} job={job} onTrace={onTrace} canTrace={canTrace} />
+      {job ? <JobResult key={job.job_id} api={api} job={job} onTrace={onTrace} canTrace={canTrace} />
         : <div className="empty"><span className="upload-icon">{read ? <Fingerprint size={24} /> : <FileVideo size={24} />}</span>
           <p>{busy ? '正在提交任务…' : read ? '提交样本后在这里查看提取结果' : '生成后在这里查看编号并下载成品'}</p></div>}
     </section>
   </div>
 }
 
-export function TraceLookup({ initial, allowed }: { initial: string; allowed: boolean }) {
+export function TraceLookup({ api, initial, allowed }: { api: ApiClient; initial: string; allowed: boolean }) {
   const [value, setValue] = useState(initial)
   const [record, setRecord] = useState<TraceRecord>()
   const [issue, setIssue] = useState('')
