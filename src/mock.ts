@@ -11,11 +11,16 @@ const account: Account = {
   account_id: 'demo-operator',
   permissions: ['watermark:embed', 'watermark:extract', 'trace:read'],
 }
-const demoToken = 'mock-operator'
+const demoTokens = {
+  operator: 'mock-operator',
+  exporter: 'mock-exporter',
+  investigator: 'mock-investigator',
+}
+export type DemoRole = keyof typeof demoTokens
 const mockAccounts = new Map<string, Account>([
-  [demoToken, account],
-  ['mock-exporter', { account_id: 'dev-exporter', permissions: ['watermark:embed'] }],
-  ['mock-investigator', { account_id: 'dev-investigator', permissions: ['watermark:extract', 'trace:read'] }],
+  [demoTokens.operator, account],
+  [demoTokens.exporter, { account_id: 'dev-exporter', permissions: ['watermark:embed'] }],
+  [demoTokens.investigator, { account_id: 'dev-investigator', permissions: ['watermark:extract', 'trace:read'] }],
 ])
 export const demoTraceId = 'trace_demo_7f2b96'
 const now = Date.now()
@@ -208,9 +213,11 @@ export const mockFetch: Fetcher = async (url, init) => {
   return error(404, 'resource_not_found', '未找到对应资源。')
 }
 
-export const api = createApi((url, init) => {
-  const headers = new Headers(init?.headers)
-  headers.set('Authorization', 'Bearer ' + demoToken)
-  return mockFetch(url, { ...init, headers })
-})
+export function createDemoApi(role: DemoRole) {
+  return createApi((url, init) => {
+    const headers = new Headers(init?.headers)
+    headers.set('Authorization', 'Bearer ' + demoTokens[role])
+    return mockFetch(url, { ...init, headers })
+  })
+}
 export const setDemoScenario = (assetId: string, scenario: Scenario) => scenarios.set(assetId, scenario)

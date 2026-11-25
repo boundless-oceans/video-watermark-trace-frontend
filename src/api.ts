@@ -36,6 +36,7 @@ export type TraceRecord = {
   requested_by: { account_id: string; permissions_at_request: Permission[] }
 }
 export type Fetcher = (url: string, init?: RequestInit) => Promise<Response>
+export type ApiClient = ReturnType<typeof createApi>
 
 export class ApiError extends Error {
   constructor(public status: number, public code: string, message: string) {

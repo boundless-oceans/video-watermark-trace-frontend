@@ -60,10 +60,7 @@ svg { flex-shrink: 0; }
 .breadcrumbs strong { color: #273650; }
 .topbar-right { gap: 19px; }
 .account { border-left: 1px solid var(--border); padding-left: 18px; }
-.avatar {
-  display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%;
-  background: #e8efff; color: #2451ad; font-size: 12px; font-weight: 700;
-}
+.account select { max-width: 125px; }
 .mode {
   display: inline-flex; align-items: center; gap: 7px; padding: 5px 9px; color: #235a4c;
   border: 1px solid #cfece3; border-radius: 6px; background: #effaf5; font-size: 11px; white-space: nowrap;
@@ -225,7 +222,6 @@ dialog > .notice { margin: 20px 21px; }
   .topbar { padding-inline: 13px; }
   .topbar-right { gap: 8px; }
   .account { padding-left: 8px; }
-  .account span:last-child { display: none; }
   .hero { min-height: 218px; }
   .hero-copy { padding: 23px 16px; }
   .hero p { font-size: 13px; margin: 8px 0 13px; }
