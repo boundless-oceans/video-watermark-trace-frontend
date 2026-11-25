@@ -1,6 +1,8 @@
 export type Permission = 'watermark:embed' | 'watermark:extract' | 'trace:read'
 export type Account = { account_id: string; permissions: Permission[] }
 export type Purpose = 'source' | 'sample'
+export const maxUploadBytes = 512 * 1024 * 1024
+export const supportedVideoExtensions = ['mp4', 'mov', 'mkv']
 export type Asset = { asset_id: string; purpose: Purpose; expires_at: string }
 export type JobType = 'embed' | 'extract'
 export type JobInput =

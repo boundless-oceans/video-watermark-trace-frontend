@@ -1,6 +1,6 @@
 import {
-  createApi, type Account, type Asset, type EmbedResult, type Fetcher,
-  type Job, type JobInput, type TraceRecord,
+  createApi, maxUploadBytes, supportedVideoExtensions, type Account, type Asset,
+  type EmbedResult, type Fetcher, type Job, type JobInput, type Permission, type TraceRecord,
 } from './api'
 import { fetchDemoVideo } from './demo-video'
 
@@ -11,6 +11,12 @@ const account: Account = {
   account_id: 'demo-operator',
   permissions: ['watermark:embed', 'watermark:extract', 'trace:read'],
 }
+const demoToken = 'mock-operator'
+const mockAccounts = new Map<string, Account>([
+  [demoToken, account],
+  ['mock-exporter', { account_id: 'dev-exporter', permissions: ['watermark:embed'] }],
+  ['mock-investigator', { account_id: 'dev-investigator', permissions: ['watermark:extract', 'trace:read'] }],
+])
 export const demoTraceId = 'trace_demo_7f2b96'
 const now = Date.now()
 const ttl = 24 * 60 * 60 * 1000
@@ -34,24 +40,24 @@ export const demoEntries: JobEntry[] = [
     filename: '停车区_待核查片段.mp4', submittedAt: now - 67 * 60_000 },
 ]
 
-const assets = new Map<string, Asset>()
+const assets = new Map<string, { value: Asset; owner: string }>()
 const scenarios = new Map<string, Scenario>()
-const jobs = new Map<string, { input: JobInput; started: number; value: Job }>()
+const jobs = new Map<string, { input: JobInput; started: number; value: Job; owner: Account }>()
 const submissions = new Map<string, { input: string; id: string }>()
-const artifacts = new Map([[demoEmbed.artifact_id, demoEmbed]])
+const artifacts = new Map<string, { value: EmbedResult; owner: string }>()
 const traces = new Map<string, TraceRecord>()
 
-function registerTrace(result: EmbedResult, asset_id: string, start: number, ready: number) {
-  artifacts.set(result.artifact_id, result)
+function registerTrace(result: EmbedResult, asset_id: string, start: number, ready: number, owner: Account) {
+  artifacts.set(result.artifact_id, { value: result, owner: owner.account_id })
   traces.set(result.trace_id, {
     trace_id: result.trace_id,
     asset_id,
     issued_at: timestamp(start),
     artifact_ready_at: timestamp(ready),
-    requested_by: { account_id: account.account_id, permissions_at_request: [...account.permissions] },
+    requested_by: { account_id: owner.account_id, permissions_at_request: [...owner.permissions] },
   })
 }
-registerTrace(demoEmbed, 'asset_demo_source', now - 9 * 60_000, now - 8 * 60_000)
+registerTrace(demoEmbed, 'asset_demo_source', now - 9 * 60_000, now - 8 * 60_000, account)
 
 function resolveJob(job: NonNullable<ReturnType<typeof jobs.get>>): Job {
   if (job.value.status === 'succeeded' || job.value.status === 'failed') return job.value
@@ -68,7 +74,7 @@ function resolveJob(job: NonNullable<ReturnType<typeof jobs.get>>): Job {
       artifact_expires_at: timestamp(Date.now() + ttl),
       trace_id: 'trace_' + crypto.randomUUID().replaceAll('-', ''),
     }
-    registerTrace(result, job.input.asset_id, job.started, Date.now())
+    registerTrace(result, job.input.asset_id, job.started, Date.now(), job.owner)
     job.value = { job_id, type: 'embed', status: 'succeeded', progress: 100, result, error: null }
     return job.value
   }
@@ -90,39 +96,81 @@ function resolveJob(job: NonNullable<ReturnType<typeof jobs.get>>): Job {
 }
 
 const respond = (body: unknown, status = 200, headers?: HeadersInit) => Response.json(body, { status, headers })
-const error = (status: number, code: string, message: string) => respond({ error: { code, message } }, status)
+const error = (status: number, code: string, message: string, headers?: HeadersInit) => respond({ error: { code, message } }, status, headers)
+const forbidden = () => error(403, 'forbidden', '当前账号没有此操作权限。')
+const invalidRequest = (message: string) => error(422, 'invalid_request', message)
+const jobPermission = (type: JobInput['type']): Permission => type === 'embed' ? 'watermark:embed' : 'watermark:extract'
 
-const mockFetch: Fetcher = async (url, init) => {
+function readJobInput(body: RequestInit['body']): JobInput | null {
+  if (typeof body !== 'string') return null
+  let input: Record<string, unknown>
+  try {
+    input = JSON.parse(body)
+  } catch {
+    return null
+  }
+  if (!input || typeof input.asset_id !== 'string' || !input.asset_id) return null
+  const { type, asset_id, visible_watermark } = input
+  const allowedKeys = type === 'embed' ? ['type', 'asset_id', 'visible_watermark'] : ['type', 'asset_id']
+  if (Object.keys(input).some((key) => !allowedKeys.includes(key))) return null
+  if (type === 'extract') return { type, asset_id }
+  if (type === 'embed' && (visible_watermark === undefined || typeof visible_watermark === 'boolean')) {
+    return { type, asset_id, visible_watermark: visible_watermark ?? false }
+  }
+  return null
+}
+
+export const mockFetch: Fetcher = async (url, init) => {
   await wait(150)
   const path = url.replace(/^\/api\/v1\//, '')
-  if (path === 'me') return respond(account)
   if (path === 'health') return respond({ status: 'ok' })
+  const headers = new Headers(init?.headers)
+  const token = /^Bearer (\S+)$/i.exec(headers.get('Authorization') ?? '')?.[1]
+  const owner = token ? mockAccounts.get(token) : undefined
+  if (!owner) return error(401, 'unauthorized', '请提供有效的模拟凭证。', { 'WWW-Authenticate': 'Bearer' })
+  if (path === 'me') return respond(owner)
   if (path === 'assets' && init?.method === 'POST') {
-    if (!(init.body instanceof FormData)) return error(422, 'invalid_request', '请选择待处理的录像。')
+    if (!(init.body instanceof FormData)) return invalidRequest('请选择待处理的录像。')
     const file = init.body.get('file')
     const purpose = init.body.get('purpose')
-    if (!(file instanceof File) || !file.size || (purpose !== 'source' && purpose !== 'sample')) {
-      return error(422, 'invalid_request', '请选择非空视频文件。')
+    if ((purpose !== 'source' && purpose !== 'sample') || !(file instanceof File) || !file.size
+      || init.body.getAll('file').length !== 1 || init.body.getAll('purpose').length !== 1
+      || [...init.body.keys()].some((key) => key !== 'file' && key !== 'purpose')) {
+      return invalidRequest('请选择一个非空文件并指定素材用途。')
+    }
+    if (!owner.permissions.includes(jobPermission(purpose === 'source' ? 'embed' : 'extract'))) return forbidden()
+    if (file.size > maxUploadBytes) return error(413, 'file_too_large', '单个视频文件不能超过 512 MiB。')
+    // The mock uses the file name and MIME type to stand in for server-side media probing.
+    const extension = /\.([^.]+)$/.exec(file.name)?.[1].toLowerCase() ?? ''
+    if (!supportedVideoExtensions.includes(extension)) {
+      if (file.type.startsWith('video/')) return error(415, 'unsupported_media', '首轮联调支持 MP4、MOV 或 MKV。')
+      return error(422, 'media_probe_failed', '无法识别该文件或未找到视频轨。')
     }
     const asset: Asset = { asset_id: 'asset_' + crypto.randomUUID(), purpose, expires_at: timestamp(Date.now() + ttl) }
-    assets.set(asset.asset_id, asset)
+    assets.set(asset.asset_id, { value: asset, owner: owner.account_id })
     return respond(asset, 201)
   }
   if (path === 'jobs' && init?.method === 'POST') {
-    const input = JSON.parse(String(init.body)) as JobInput
-    const key = new Headers(init.headers).get('Idempotency-Key')
-    if (!key) return error(422, 'invalid_request', '缺少任务重试标识。')
-    const previous = submissions.get(key)
-    if (previous && previous.input !== JSON.stringify(input)) {
+    const input = readJobInput(init.body)
+    if (!input) return invalidRequest('任务参数无效。')
+    if (!owner.permissions.includes(jobPermission(input.type))) return forbidden()
+    const key = headers.get('Idempotency-Key')
+    if (!key) return invalidRequest('缺少任务重试标识。')
+    const submissionKey = JSON.stringify([owner.account_id, key])
+    const submittedInput = JSON.stringify(input)
+    const previous = submissions.get(submissionKey)
+    if (previous && previous.input !== submittedInput) {
       return error(409, 'idempotency_conflict', '该任务标识已用于另一组参数。')
     }
     const id = previous?.id ?? ('job_' + crypto.randomUUID())
     if (!previous) {
       const asset = assets.get(input.asset_id)
-      if (!asset || Date.parse(asset.expires_at) <= Date.now()) return error(404, 'asset_not_found', '素材已失效，请重新选择文件。')
-      if (asset.purpose !== (input.type === 'embed' ? 'source' : 'sample')) return error(422, 'invalid_request', '素材用途与任务不匹配。')
-      submissions.set(key, { input: JSON.stringify(input), id })
-      jobs.set(id, { input, started: Date.now(),
+      if (!asset || asset.owner !== owner.account_id || Date.parse(asset.value.expires_at) <= Date.now()) {
+        return error(404, 'asset_not_found', '素材不存在、已失效或不可访问。')
+      }
+      if (asset.value.purpose !== (input.type === 'embed' ? 'source' : 'sample')) return invalidRequest('素材用途与任务不匹配。')
+      submissions.set(submissionKey, { input: submittedInput, id })
+      jobs.set(id, { input, started: Date.now(), owner,
         value: { job_id: id, type: input.type, status: 'queued', progress: null, result: null, error: null } })
     }
     const job = jobs.get(id)!
@@ -132,17 +180,21 @@ const mockFetch: Fetcher = async (url, init) => {
   const id = encodedId ? decodeURIComponent(encodedId) : ''
   if (resource === 'jobs') {
     const job = jobs.get(id)
-    const value = job ? resolveJob(job) : demoEntries.find((entry) => entry.job.job_id === id)?.job
+    const value = job?.owner.account_id === owner.account_id ? resolveJob(job)
+      : owner === account ? demoEntries.find((entry) => entry.job.job_id === id)?.job : undefined
     if (value) return respond(value)
+    return error(404, 'job_not_found', '任务不存在或不可访问。')
   }
   if (resource === 'traces') {
+    if (!owner.permissions.includes('trace:read')) return forbidden()
     const trace = traces.get(id)
     if (trace) return respond(trace)
     return error(404, 'trace_not_found', '未查到该编号的登记记录，需进一步人工核对。')
   }
   if (resource === 'artifacts') {
+    if (!owner.permissions.includes('watermark:embed')) return forbidden()
     const artifact = artifacts.get(id)
-    if (artifact && Date.parse(artifact.artifact_expires_at) > Date.now()) {
+    if (artifact?.owner === owner.account_id && Date.parse(artifact.value.artifact_expires_at) > Date.now()) {
       try {
         const { response } = await fetchDemoVideo()
         return new Response(response.body, {
@@ -157,5 +209,9 @@ const mockFetch: Fetcher = async (url, init) => {
   return error(404, 'resource_not_found', '未找到对应资源。')
 }
 
-export const api = createApi(mockFetch)
+export const api = createApi((url, init) => {
+  const headers = new Headers(init?.headers)
+  headers.set('Authorization', 'Bearer ' + demoToken)
+  return mockFetch(url, { ...init, headers })
+})
 export const setDemoScenario = (assetId: string, scenario: Scenario) => scenarios.set(assetId, scenario)
