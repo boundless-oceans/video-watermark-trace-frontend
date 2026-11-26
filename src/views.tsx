@@ -274,7 +274,7 @@ export function TaskForm({ api, type, demo = true, onJob, onTrace, allowed, canT
             setScenario(event.target.value as Scenario); clearResult()
           }}>{Object.entries(scenarioOptions).map(([key, label]) => <option value={key} key={key}>{label}</option>)}</select>
         </label> : <label className="form-option switch-option">
-          <span><strong>叠加显性水印</strong><small>隐形水印始终添加</small></span>
+          <strong>叠加显性水印</strong>
           <input type="checkbox" role="switch" className="switch" checked={visible} disabled={locked}
             onChange={(event) => { setVisible(event.target.checked); clearResult() }} />
         </label>}
