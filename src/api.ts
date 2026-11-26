@@ -66,16 +66,18 @@ export function createApi(request: Fetcher) {
   }
 
   return {
-    me: () => json<Account>(prefix + '/me'),
-    upload(file: File, purpose: Purpose) {
+    health: (signal?: AbortSignal) => json<{ status: 'ok' }>(prefix + '/health', { signal }),
+    me: (signal?: AbortSignal) => json<Account>(prefix + '/me', { signal }),
+    upload(file: File, purpose: Purpose, signal?: AbortSignal) {
       const form = new FormData()
       form.append('file', file)
       form.append('purpose', purpose)
-      return json<Asset>(prefix + '/assets', { method: 'POST', body: form })
+      return json<Asset>(prefix + '/assets', { method: 'POST', body: form, signal })
     },
-    async submit(input: JobInput, key: string) {
+    async submit(input: JobInput, key: string, signal?: AbortSignal) {
       const response = await send(prefix + '/jobs', {
         method: 'POST',
+        signal,
         headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key },
         body: JSON.stringify(input),
       })
@@ -84,10 +86,10 @@ export function createApi(request: Fetcher) {
       const location = response.headers.get('Location')
       return { ...job, location: location === fallback ? location : fallback }
     },
-    job: (location: string) => json<Job>(location),
-    trace: (id: string) => json<TraceRecord>(prefix + '/traces/' + encodeURIComponent(id)),
-    async artifact(id: string) {
-      const response = await send(prefix + '/artifacts/' + encodeURIComponent(id))
+    job: (location: string, signal?: AbortSignal) => json<Job>(location, { signal }),
+    trace: (id: string, signal?: AbortSignal) => json<TraceRecord>(prefix + '/traces/' + encodeURIComponent(id), { signal }),
+    async artifact(id: string, signal?: AbortSignal) {
+      const response = await send(prefix + '/artifacts/' + encodeURIComponent(id), { signal })
       const disposition = response.headers.get('Content-Disposition') ?? ''
       const plainName = /filename="?([^";]+)"?/i.exec(disposition)?.[1]
       const encodedName = /filename\*=UTF-8''([^;]+)/i.exec(disposition)?.[1]
@@ -98,4 +100,14 @@ export function createApi(request: Fetcher) {
       return { blob: await response.blob(), filename }
     },
   }
+}
+
+export function createHttpApi(token?: string) {
+  return createApi((url, init) => {
+    const headers = new Headers(init?.headers)
+    if (token) headers.set('Authorization', 'Bearer ' + token)
+    return fetch(url, {
+      ...init, headers, mode: 'same-origin', credentials: 'omit', redirect: 'error', cache: 'no-store',
+    })
+  })
 }

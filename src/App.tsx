@@ -5,6 +5,7 @@ import {
   ShieldCheck, X,
 } from 'lucide-react'
 import type { Account } from './api'
+import { BackendConnection } from './BackendConnection'
 import { createDemoApi, demoEntries, type DemoRole, type JobEntry } from './mock'
 import { formatDate, JobResult, jobLabels, Notice, Status, TaskForm, TraceLookup } from './views'
 
@@ -80,11 +81,29 @@ function Dashboard({ entries, navigate, onDetail }: {
 
 export default function App() {
   const [role, setRole] = useState<DemoRole>('operator')
+  const [mode, setMode] = useState<'demo' | 'backend'>('demo')
+  const modeSelector = <select className="mode" aria-label="运行模式" value={mode}
+    onChange={(event) => setMode(event.target.value === 'backend' ? 'backend' : 'demo')}>
+    <option value="demo">模拟模式</option>
+    <option value="backend">真实模式</option>
+  </select>
 
-  return <Workspace key={role} role={role} onRoleChange={setRole} />
+  if (mode === 'backend') return <div className="body">
+    <header className="topbar">
+      <div className="breadcrumbs"><strong>录像水印工作台</strong></div>
+      {modeSelector}
+    </header>
+    <BackendConnection />
+  </div>
+
+  return <Workspace key={role} role={role} onRoleChange={setRole} modeSelector={modeSelector} />
 }
 
-function Workspace({ role, onRoleChange }: { role: DemoRole; onRoleChange: (role: DemoRole) => void }) {
+function Workspace({ role, onRoleChange, modeSelector }: {
+  role: DemoRole
+  onRoleChange: (role: DemoRole) => void
+  modeSelector: React.ReactNode
+}) {
   const [api] = useState(() => createDemoApi(role))
   const [view, setView] = useState<View>('overview')
   const [entries, setEntries] = useState(() => role === 'operator' ? demoEntries : [])
@@ -147,7 +166,7 @@ function Workspace({ role, onRoleChange }: { role: DemoRole; onRoleChange: (role
     <div className="body">
       <header className="topbar">
         <div className="breadcrumbs"><span>工作区</span><ChevronRight size={14} /><strong>{navigation[view].label}</strong></div>
-        <div className="topbar-right"><span className="mode"><i />模拟模式</span><div className="account">
+        <div className="topbar-right">{modeSelector}<div className="account">
           <select aria-label="模拟账号" title={account?.account_id} value={role}
             onChange={(event) => onRoleChange(event.target.value as DemoRole)}>
             <option value="operator">全部权限</option>

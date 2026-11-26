@@ -65,7 +65,7 @@ svg { flex-shrink: 0; }
   display: inline-flex; align-items: center; gap: 7px; padding: 5px 9px; color: #235a4c;
   border: 1px solid #cfece3; border-radius: 6px; background: #effaf5; font-size: 11px; white-space: nowrap;
 }
-.mode i, .status i { width: 6px; height: 6px; background: currentColor; border-radius: 100%; }
+.status i { width: 6px; height: 6px; background: currentColor; border-radius: 100%; }
 main { max-width: 1480px; margin: 0 auto; padding: 30px 34px 20px; }
 .hero {
   position: relative; overflow: hidden; min-height: 232px; display: flex; align-items: center;
@@ -139,6 +139,8 @@ th:last-child, td:last-child { padding-right: 21px; }
 footer { margin-top: 18px; color: #596b85; display: flex; align-items: center; gap: 7px; font-size: 11px; line-height: 1.6; }
 .page-heading { margin: 5px 0 22px; }
 .page-heading h1 { font-size: 30px; line-height: 1.4; font-weight: 750; margin-bottom: 5px; }
+.workflow-heading { margin-top: 24px; }
+.workflow-heading h2 { font-size: 21px; margin-bottom: 5px; }
 .page-heading p, .muted { font-size: 13px; color: var(--muted); line-height: 1.65; }
 .workspace-grid { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 16px; align-items: start; }
 .workflow form, .trace-panel form { padding: 20px 21px; display: grid; gap: 15px; }
@@ -151,7 +153,7 @@ footer { margin-top: 18px; color: #596b85; display: flex; align-items: center; g
 .dropzone.locked { cursor: not-allowed; }
 .dropzone input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; cursor: inherit; }
 .dropzone strong { font-size: 14px; }
-.dropzone small, .selected-file small, .form-option small, .match small { display: block; margin-top: 4px; font-size: 12px; color: var(--muted); }
+.dropzone small, .selected-file small, .match small { display: block; margin-top: 4px; font-size: 12px; color: var(--muted); }
 .selected-file, .match {
   display: flex; align-items: center; gap: 10px; background: #f7faff; border: 1px solid #e4ecf9;
   border-radius: 8px; padding: 9px 11px; color: #345985; font-size: 13px; overflow-wrap: anywhere;
@@ -186,6 +188,7 @@ footer { margin-top: 18px; color: #596b85; display: flex; align-items: center; g
 .record-grid dd { margin: 0; line-height: 1.6; overflow-wrap: anywhere; }
 .mono { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; }
 .progress-block { display: flex; align-items: center; gap: 10px; padding: 20px 21px; }
+.job-reference { padding: 0 21px 16px; overflow-wrap: anywhere; }
 progress { flex: 1; min-width: 0; accent-color: var(--blue); }
 .progress-block > span:last-child { font-size: 13px; }
 .trace-panel { max-width: 780px; }

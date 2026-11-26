@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import {
   ArrowRight, Check, CircleAlert, Download, FileVideo, Fingerprint, FlaskConical,
   LoaderCircle, ScanLine, Search, ShieldCheck, UploadCloud, X,
@@ -32,7 +32,10 @@ export function Notice({ children, error = false }: { children: ReactNode; error
   </div>
 }
 
-const message = (error: unknown) => error instanceof ApiError ? error.message : '操作未完成，请重试。'
+function message(error: unknown, showCode = false) {
+  if (!(error instanceof ApiError)) return '操作未完成，请重试。'
+  return showCode ? error.message + '（' + error.code + '）' : error.message
+}
 
 function timeRange(start: number | null, end: number | null) {
   if (start === null && end === null) return '片段位置未知'
@@ -40,20 +43,27 @@ function timeRange(start: number | null, end: number | null) {
   return seconds(start) + ' – ' + seconds(end)
 }
 
-export function JobResult({ api, job, onTrace, canTrace }: {
+export function JobResult({ api, job, demo = true, onTrace, canTrace }: {
   api: ApiClient
   job: Job
-  onTrace: (id: string) => void
-  canTrace: boolean
+  demo?: boolean
+  onTrace?: (id: string) => void
+  canTrace?: boolean
 }) {
   const [downloading, setDownloading] = useState(false)
   const [downloadIssue, setDownloadIssue] = useState('')
+  const downloadRequest = useRef<AbortController | null>(null)
+
+  useEffect(() => () => downloadRequest.current?.abort(), [])
 
   async function download(id: string) {
+    const controller = new AbortController()
+    downloadRequest.current = controller
     setDownloading(true)
     setDownloadIssue('')
     try {
-      const { blob, filename } = await api.artifact(id)
+      const { blob, filename } = await api.artifact(id, controller.signal)
+      if (controller.signal.aborted) return
       const url = URL.createObjectURL(blob)
       const link = document.createElement('a')
       link.href = url
@@ -61,13 +71,16 @@ export function JobResult({ api, job, onTrace, canTrace }: {
       link.click()
       window.setTimeout(() => URL.revokeObjectURL(url), 5000)
     } catch (error) {
-      setDownloadIssue(message(error))
+      if (!controller.signal.aborted) setDownloadIssue(message(error, !demo))
     } finally {
-      setDownloading(false)
+      if (!controller.signal.aborted) setDownloading(false)
+      downloadRequest.current = null
     }
   }
 
-  if (job.status === 'failed') return <Notice error>{job.error.message}</Notice>
+  if (job.status === 'failed') return <Notice error>
+    {job.error.message}{!demo && '（' + job.error.code + '）'}
+  </Notice>
   if (job.status !== 'succeeded') return <div className="progress-block" role="status">
     <Status job={job} />
     <progress aria-label="任务进度" max={100} value={job.progress ?? undefined} />
@@ -77,16 +90,17 @@ export function JobResult({ api, job, onTrace, canTrace }: {
   if (job.type === 'embed') {
     const result = job.result
     return <section className="result-block">
-      <div className="row"><Check className="success-icon" size={22} /><h3>演示成品已就绪</h3></div>
+      <div className="row"><Check className="success-icon" size={22} /><h3>{demo ? '演示成品已就绪' : '带水印成品已就绪'}</h3></div>
       <dl className="record-grid">
-        <div><dt>模拟溯源编号</dt><dd className="mono">{result.trace_id}</dd></div>
+        <div><dt>{demo ? '模拟溯源编号' : '溯源编号'}</dt><dd className="mono">{result.trace_id}</dd></div>
         <div><dt>成品到期时间</dt><dd>{formatDate(result.artifact_expires_at)}</dd></div>
       </dl>
       <div className="actions">
         <button className="button primary" onClick={() => void download(result.artifact_id)} disabled={downloading}>
-          {downloading ? <LoaderCircle size={17} className="spin" /> : <Download size={17} />} 下载演示 MP4
+          {downloading ? <LoaderCircle size={17} className="spin" /> : <Download size={17} />}
+          {demo ? '下载演示 MP4' : '下载成品 MP4'}
         </button>
-        {canTrace && <button className="button secondary" onClick={() => onTrace(result.trace_id)}>查看登记<ArrowRight size={16} /></button>}
+        {canTrace && onTrace && <button className="button secondary" onClick={() => onTrace(result.trace_id)}>查看登记<ArrowRight size={16} /></button>}
       </div>
       {downloadIssue && <Notice error>{downloadIssue}</Notice>}
     </section>
@@ -100,9 +114,11 @@ export function JobResult({ api, job, onTrace, canTrace }: {
     {result.matches.map((match, index) => <div className="match" key={index}>
       <Fingerprint size={22} />
       <div><strong className="mono">{match.trace_id}</strong><small>{timeRange(match.start_ms, match.end_ms)}</small></div>
-      {canTrace && <button className="button secondary" onClick={() => onTrace(match.trace_id)}>查档<ArrowRight size={16} /></button>}
+      {canTrace && onTrace && <button className="button secondary" onClick={() => onTrace(match.trace_id)}>查档<ArrowRight size={16} /></button>}
     </div>)}
-    {result.matches.length > 0 && <p className="muted">候选编号及片段位置来自模拟结果。身份与分发记录以查档结果和人工核对为准。</p>}
+    {result.matches.length > 0 && <p className="muted">
+      {demo && '候选编号及片段位置来自模拟结果。'}身份与分发记录以查档结果和人工核对为准。
+    </p>}
   </section>
 }
 
@@ -124,13 +140,14 @@ const fileIssues: Record<string, string> = {
   media_probe_failed: '无法识别视频流，请确认文件能播放后重新选择。',
 }
 
-export function TaskForm({ api, type, onJob, onTrace, allowed, canTrace }: {
+export function TaskForm({ api, type, demo = true, onJob, onTrace, allowed, canTrace }: {
   api: ApiClient
   type: JobType
-  onJob: (entry: JobEntry) => void
-  onTrace: (id: string) => void
+  demo?: boolean
+  onJob?: (entry: JobEntry) => void
+  onTrace?: (id: string) => void
   allowed: boolean
-  canTrace: boolean
+  canTrace?: boolean
 }) {
   const [file, setFile] = useState<File>()
   const [visible, setVisible] = useState(false)
@@ -141,8 +158,12 @@ export function TaskForm({ api, type, onJob, onTrace, allowed, canTrace }: {
   const [issue, setIssue] = useState('')
   const [job, setJob] = useState<Job>()
   const retry = useRef<Retry | null>(null)
+  const request = useRef<AbortController | null>(null)
   const read = type === 'extract'
   const locked = loadingDemo || busy || !allowed
+  const submitLabel = read ? (demo ? '开始模拟提取' : '开始提取') : (demo ? '生成演示成品' : '开始导出')
+
+  useEffect(() => () => request.current?.abort(), [])
 
   function clearResult() {
     retry.current = null
@@ -185,27 +206,33 @@ export function TaskForm({ api, type, onJob, onTrace, allowed, canTrace }: {
   async function submit(event: FormEvent) {
     event.preventDefault()
     if (!file || locked) return
+    const controller = new AbortController()
+    request.current = controller
+    const { signal } = controller
     setBusy(true)
     setIssue('')
-    setJob(undefined)
+    if (!retry.current) setJob(undefined)
     const attempt = retry.current ?? { file, key: crypto.randomUUID(), submittedAt: Date.now() }
     retry.current = attempt
     try {
-      attempt.asset ??= await api.upload(attempt.file, read ? 'sample' : 'source')
-      if (read) setDemoScenario(attempt.asset.asset_id, scenario)
+      attempt.asset ??= await api.upload(attempt.file, read ? 'sample' : 'source', signal)
+      if (signal.aborted) return
+      if (read && demo) setDemoScenario(attempt.asset.asset_id, scenario)
       attempt.input ??= read ? { type: 'extract', asset_id: attempt.asset.asset_id }
         : { type: 'embed', asset_id: attempt.asset.asset_id, visible_watermark: visible }
-      if (!attempt.location) attempt.location = (await api.submit(attempt.input, attempt.key)).location
+      if (!attempt.location) attempt.location = (await api.submit(attempt.input, attempt.key, signal)).location
       // Poll the same job after an interrupted status request.
-      for (;;) {
-        const next = await api.job(attempt.location)
+      while (!signal.aborted) {
+        const next = await api.job(attempt.location, signal)
+        if (signal.aborted) return
         setJob(next)
-        onJob({ job: next, filename: attempt.file.name, submittedAt: attempt.submittedAt })
+        onJob?.({ job: next, filename: attempt.file.name, submittedAt: attempt.submittedAt })
         if (next.status === 'failed' || next.status === 'succeeded') break
-        await new Promise<void>((resolve) => window.setTimeout(resolve, 450))
+        await new Promise<void>((resolve) => window.setTimeout(resolve, demo ? 450 : 1000))
       }
       retry.current = null
     } catch (error) {
+      if (signal.aborted) return
       const fileIssue = error instanceof ApiError && !attempt.asset
         && Object.hasOwn(fileIssues, error.code) ? fileIssues[error.code] : undefined
       if (fileIssue) {
@@ -215,9 +242,10 @@ export function TaskForm({ api, type, onJob, onTrace, allowed, canTrace }: {
         return
       }
       if (error instanceof ApiError && [401, 403, 404, 409, 413, 415, 422].includes(error.status)) retry.current = null
-      setIssue(message(error))
+      setIssue(message(error, !demo))
     } finally {
-      setBusy(false)
+      if (!signal.aborted) setBusy(false)
+      request.current = null
     }
   }
 
@@ -240,15 +268,15 @@ export function TaskForm({ api, type, onJob, onTrace, allowed, canTrace }: {
           <button type="button" className="icon-button" aria-label="移除文件" disabled={locked}
             onClick={() => { setFile(undefined); clearResult() }}><X size={18} /></button>
         </div>}
-        {!file && <button type="button" className="text-button demo-select" disabled={locked} onClick={() => void useDemo()}>
+        {demo && !file && <button type="button" className="text-button demo-select" disabled={locked} onClick={() => void useDemo()}>
           {loadingDemo ? '载入中…' : '使用演示录像'} <ArrowRight size={16} />
         </button>}
-        {read ? <label className="form-option"><span>模拟提取结果</span>
+        {read ? demo && <label className="form-option"><span>模拟提取结果</span>
           <select disabled={locked} value={scenario} onChange={(event) => {
             setScenario(event.target.value as Scenario); clearResult()
           }}>{Object.entries(scenarioOptions).map(([key, label]) => <option value={key} key={key}>{label}</option>)}</select>
         </label> : <label className="form-option switch-option">
-          <span><strong>叠加显性水印</strong><small>隐形水印始终添加</small></span>
+          <strong>叠加显性水印</strong>
           <input type="checkbox" role="switch" className="switch" checked={visible} disabled={locked}
             onChange={(event) => { setVisible(event.target.checked); clearResult() }} />
         </label>}
@@ -257,38 +285,52 @@ export function TaskForm({ api, type, onJob, onTrace, allowed, canTrace }: {
         <div className="actions">
           <button className="button primary" type="submit" disabled={!file || locked}>
             {busy ? <LoaderCircle size={17} className="spin" /> : read ? <ScanLine size={17} /> : <ShieldCheck size={17} />}
-            {busy ? '任务处理中…' : issue && retry.current ? '重试请求' : read ? '开始模拟提取' : '生成演示成品'}
+            {busy ? '任务处理中…' : issue && retry.current ? '重试请求' : submitLabel}
           </button>
         </div>
       </form>
     </section>
     <section className="panel job-output">
       <div className="panel-title"><h2>{read ? '提取结果' : '导出结果'}</h2></div>
-      {job ? <JobResult key={job.job_id} api={api} job={job} onTrace={onTrace} canTrace={canTrace} />
+      {job ? <JobResult key={job.job_id} api={api} job={job} demo={demo} onTrace={onTrace} canTrace={canTrace} />
         : <div className="empty"><span className="upload-icon">{read ? <Fingerprint size={24} /> : <FileVideo size={24} />}</span>
           <p>{busy ? '正在提交任务…' : read ? '提交样本后在这里查看提取结果' : '生成后在这里查看编号并下载成品'}</p></div>}
+      {!demo && job && <p className="muted job-reference">任务编号 <span className="mono">{job.job_id}</span></p>}
     </section>
   </div>
 }
 
-export function TraceLookup({ api, initial, allowed }: { api: ApiClient; initial: string; allowed: boolean }) {
+export function TraceLookup({ api, initial, allowed, demo = true }: {
+  api: ApiClient
+  initial: string
+  allowed: boolean
+  demo?: boolean
+}) {
   const [value, setValue] = useState(initial)
   const [record, setRecord] = useState<TraceRecord>()
   const [issue, setIssue] = useState('')
   const [loading, setLoading] = useState(false)
+  const request = useRef<AbortController | null>(null)
+
+  useEffect(() => () => request.current?.abort(), [])
 
   async function submit(event: FormEvent) {
     event.preventDefault()
     if (!value.trim() || loading || !allowed) return
+    const controller = new AbortController()
+    request.current = controller
+    const { signal } = controller
     setRecord(undefined)
     setIssue('')
     setLoading(true)
     try {
-      setRecord(await api.trace(value.trim()))
+      const next = await api.trace(value.trim(), signal)
+      if (!signal.aborted) setRecord(next)
     } catch (error) {
-      setIssue(message(error))
+      if (!signal.aborted) setIssue(message(error, !demo))
     } finally {
-      setLoading(false)
+      if (!signal.aborted) setLoading(false)
+      request.current = null
     }
   }
 
@@ -303,13 +345,13 @@ export function TraceLookup({ api, initial, allowed }: { api: ApiClient; initial
           {loading ? <LoaderCircle className="spin" size={17} /> : <Search size={17} />} 查询
         </button>
       </div>
-      <button className="text-button demo-select" type="button" disabled={loading || !allowed}
-        onClick={() => { setValue(demoTraceId); setIssue(''); setRecord(undefined) }}>填入演示编号</button>
+      {demo && <button className="text-button demo-select" type="button" disabled={loading || !allowed}
+        onClick={() => { setValue(demoTraceId); setIssue(''); setRecord(undefined) }}>填入演示编号</button>}
     </form>
     {!allowed && <Notice error>当前账号没有溯源查档权限。</Notice>}
     {issue && <Notice error>{issue}</Notice>}
     {record && <section className="record" aria-live="polite">
-      <div className="row"><Check className="success-icon" size={22} /><h3>已找到模拟登记记录</h3></div>
+      <div className="row"><Check className="success-icon" size={22} /><h3>{demo ? '已找到模拟登记记录' : '已找到登记记录'}</h3></div>
       <dl className="record-grid">
         <div><dt>溯源编号</dt><dd className="mono">{record.trace_id}</dd></div>
         <div><dt>素材编号</dt><dd className="mono">{record.asset_id}</dd></div>
