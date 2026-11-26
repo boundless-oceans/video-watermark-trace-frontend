@@ -1,6 +1,6 @@
 # 录像水印工作台
 
-React、TypeScript 和 Vite 浏览器演示版。接口以同一工作区下 `video-watermark-trace-backend/openapi.json` 为准。
+React、TypeScript 和 Vite 浏览器演示版。接口以同一工作区下 `video-watermark-trace-backend/docs/openapi.json` 为准。
 
 ## 本地运行
 
