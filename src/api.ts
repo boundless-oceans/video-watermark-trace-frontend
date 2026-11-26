@@ -66,7 +66,8 @@ export function createApi(request: Fetcher) {
   }
 
   return {
-    me: () => json<Account>(prefix + '/me'),
+    health: (signal?: AbortSignal) => json<{ status: 'ok' }>(prefix + '/health', { signal }),
+    me: (signal?: AbortSignal) => json<Account>(prefix + '/me', { signal }),
     upload(file: File, purpose: Purpose) {
       const form = new FormData()
       form.append('file', file)
@@ -98,4 +99,14 @@ export function createApi(request: Fetcher) {
       return { blob: await response.blob(), filename }
     },
   }
+}
+
+export function createHttpApi(token?: string) {
+  return createApi((url, init) => {
+    const headers = new Headers(init?.headers)
+    if (token) headers.set('Authorization', 'Bearer ' + token)
+    return fetch(url, {
+      ...init, headers, mode: 'same-origin', credentials: 'omit', redirect: 'error', cache: 'no-store',
+    })
+  })
 }

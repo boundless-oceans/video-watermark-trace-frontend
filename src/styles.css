@@ -65,7 +65,7 @@ svg { flex-shrink: 0; }
   display: inline-flex; align-items: center; gap: 7px; padding: 5px 9px; color: #235a4c;
   border: 1px solid #cfece3; border-radius: 6px; background: #effaf5; font-size: 11px; white-space: nowrap;
 }
-.mode i, .status i { width: 6px; height: 6px; background: currentColor; border-radius: 100%; }
+.status i { width: 6px; height: 6px; background: currentColor; border-radius: 100%; }
 main { max-width: 1480px; margin: 0 auto; padding: 30px 34px 20px; }
 .hero {
   position: relative; overflow: hidden; min-height: 232px; display: flex; align-items: center;
