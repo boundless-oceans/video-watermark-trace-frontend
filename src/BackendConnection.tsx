@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react'
-import { ApiError, createHttpApi, type Account, type Permission } from './api'
-import { Notice } from './views'
+import { ApiError, createHttpApi, type Account, type ApiClient, type Permission } from './api'
+import { Notice, TaskForm } from './views'
 
 const permissionLabels: Record<Permission, string> = {
   'watermark:embed': '录像导出',
@@ -10,10 +10,11 @@ const permissionLabels: Record<Permission, string> = {
 
 export function BackendConnection() {
   const [token, setToken] = useState('')
-  const [account, setAccount] = useState<Account>()
+  const [connection, setConnection] = useState<{ api: ApiClient; account: Account }>()
   const [accountError, setAccountError] = useState('')
   const [checkingAccount, setCheckingAccount] = useState(false)
   const [health, setHealth] = useState<'idle' | 'checking' | 'online' | 'offline'>('idle')
+  const account = connection?.account
 
   async function checkHealth() {
     setHealth('checking')
@@ -27,7 +28,7 @@ export function BackendConnection() {
 
   function changeToken(value: string) {
     setToken(value)
-    setAccount(undefined)
+    setConnection(undefined)
     setAccountError('')
   }
 
@@ -36,10 +37,11 @@ export function BackendConnection() {
     const credential = token.trim()
     if (!credential || checkingAccount) return
     setCheckingAccount(true)
-    setAccount(undefined)
+    setConnection(undefined)
     setAccountError('')
     try {
-      setAccount(await createHttpApi(credential).me(AbortSignal.timeout(5000)))
+      const api = createHttpApi(credential)
+      setConnection({ api, account: await api.me(AbortSignal.timeout(5000)) })
     } catch (error) {
       setAccountError(error instanceof ApiError && error.status === 401
         ? '凭证无效，请重新粘贴后端的测试凭证。'
@@ -89,5 +91,12 @@ export function BackendConnection() {
         </div>}
       </section>
     </div>
+    {connection?.account.permissions.includes('watermark:embed') && <section aria-labelledby="real-export-title">
+      <div className="page-heading workflow-heading">
+        <h2 id="real-export-title">录像导出</h2>
+        <p>所选录像将上传到本机后端，由 Worker 加水印并生成供下载的副本。</p>
+      </div>
+      <TaskForm api={connection.api} type="embed" demo={false} allowed />
+    </section>}
   </main>
 }

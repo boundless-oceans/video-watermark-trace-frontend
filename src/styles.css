@@ -139,6 +139,8 @@ th:last-child, td:last-child { padding-right: 21px; }
 footer { margin-top: 18px; color: #596b85; display: flex; align-items: center; gap: 7px; font-size: 11px; line-height: 1.6; }
 .page-heading { margin: 5px 0 22px; }
 .page-heading h1 { font-size: 30px; line-height: 1.4; font-weight: 750; margin-bottom: 5px; }
+.workflow-heading { margin-top: 24px; }
+.workflow-heading h2 { font-size: 21px; margin-bottom: 5px; }
 .page-heading p, .muted { font-size: 13px; color: var(--muted); line-height: 1.65; }
 .workspace-grid { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 16px; align-items: start; }
 .workflow form, .trace-panel form { padding: 20px 21px; display: grid; gap: 15px; }
@@ -186,6 +188,7 @@ footer { margin-top: 18px; color: #596b85; display: flex; align-items: center; g
 .record-grid dd { margin: 0; line-height: 1.6; overflow-wrap: anywhere; }
 .mono { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; }
 .progress-block { display: flex; align-items: center; gap: 10px; padding: 20px 21px; }
+.job-reference { padding: 0 21px 16px; overflow-wrap: anywhere; }
 progress { flex: 1; min-width: 0; accent-color: var(--blue); }
 .progress-block > span:last-child { font-size: 13px; }
 .trace-panel { max-width: 780px; }
