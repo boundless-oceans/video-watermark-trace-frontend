@@ -87,7 +87,7 @@ export function createApi(request: Fetcher) {
       return { ...job, location: location === fallback ? location : fallback }
     },
     job: (location: string, signal?: AbortSignal) => json<Job>(location, { signal }),
-    trace: (id: string) => json<TraceRecord>(prefix + '/traces/' + encodeURIComponent(id)),
+    trace: (id: string, signal?: AbortSignal) => json<TraceRecord>(prefix + '/traces/' + encodeURIComponent(id), { signal }),
     async artifact(id: string, signal?: AbortSignal) {
       const response = await send(prefix + '/artifacts/' + encodeURIComponent(id), { signal })
       const disposition = response.headers.get('Content-Disposition') ?? ''

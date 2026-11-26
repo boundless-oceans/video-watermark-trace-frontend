@@ -1,6 +1,6 @@
-import { useState, type FormEvent } from 'react'
+import { useRef, useState, type FormEvent } from 'react'
 import { ApiError, createHttpApi, type Account, type ApiClient, type Permission } from './api'
-import { Notice, TaskForm } from './views'
+import { Notice, TaskForm, TraceLookup } from './views'
 
 const permissionLabels: Record<Permission, string> = {
   'watermark:embed': '录像导出',
@@ -98,5 +98,34 @@ export function BackendConnection() {
       </div>
       <TaskForm api={connection.api} type="embed" demo={false} allowed />
     </section>}
+    {connection && <Investigation api={connection.api} permissions={connection.account.permissions} />}
   </main>
+}
+
+function Investigation({ api, permissions }: { api: ApiClient; permissions: Permission[] }) {
+  const [traceTarget, setTraceTarget] = useState({ id: '', sequence: 0 })
+  const traceSection = useRef<HTMLElement>(null)
+  const canTrace = permissions.includes('trace:read')
+
+  function openTrace(id: string) {
+    setTraceTarget(({ sequence }) => ({ id, sequence: sequence + 1 }))
+    traceSection.current?.scrollIntoView({ block: 'start' })
+  }
+
+  return <>
+    {permissions.includes('watermark:extract') && <section aria-labelledby="real-extract-title">
+      <div className="page-heading workflow-heading">
+        <h2 id="real-extract-title">样本提取</h2>
+        <p>上传待查视频，由后端提取溯源候选编号。</p>
+      </div>
+      <TaskForm api={api} type="extract" demo={false} allowed canTrace={canTrace} onTrace={openTrace} />
+    </section>}
+    {canTrace && <section ref={traceSection} aria-labelledby="real-trace-title">
+      <div className="page-heading workflow-heading">
+        <h2 id="real-trace-title">溯源查档</h2>
+        <p>输入溯源编号，查询对应的分发登记。</p>
+      </div>
+      <TraceLookup key={traceTarget.sequence} api={api} initial={traceTarget.id} demo={false} allowed />
+    </section>}
+  </>
 }

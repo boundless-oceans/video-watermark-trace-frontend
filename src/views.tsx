@@ -116,7 +116,9 @@ export function JobResult({ api, job, demo = true, onTrace, canTrace }: {
       <div><strong className="mono">{match.trace_id}</strong><small>{timeRange(match.start_ms, match.end_ms)}</small></div>
       {canTrace && onTrace && <button className="button secondary" onClick={() => onTrace(match.trace_id)}>查档<ArrowRight size={16} /></button>}
     </div>)}
-    {result.matches.length > 0 && <p className="muted">候选编号及片段位置来自模拟结果。身份与分发记录以查档结果和人工核对为准。</p>}
+    {result.matches.length > 0 && <p className="muted">
+      {demo && '候选编号及片段位置来自模拟结果。'}身份与分发记录以查档结果和人工核对为准。
+    </p>}
   </section>
 }
 
@@ -159,7 +161,7 @@ export function TaskForm({ api, type, demo = true, onJob, onTrace, allowed, canT
   const request = useRef<AbortController | null>(null)
   const read = type === 'extract'
   const locked = loadingDemo || busy || !allowed
-  const submitLabel = read ? '开始模拟提取' : demo ? '生成演示成品' : '开始导出'
+  const submitLabel = read ? (demo ? '开始模拟提取' : '开始提取') : (demo ? '生成演示成品' : '开始导出')
 
   useEffect(() => () => request.current?.abort(), [])
 
@@ -298,24 +300,37 @@ export function TaskForm({ api, type, demo = true, onJob, onTrace, allowed, canT
   </div>
 }
 
-export function TraceLookup({ api, initial, allowed }: { api: ApiClient; initial: string; allowed: boolean }) {
+export function TraceLookup({ api, initial, allowed, demo = true }: {
+  api: ApiClient
+  initial: string
+  allowed: boolean
+  demo?: boolean
+}) {
   const [value, setValue] = useState(initial)
   const [record, setRecord] = useState<TraceRecord>()
   const [issue, setIssue] = useState('')
   const [loading, setLoading] = useState(false)
+  const request = useRef<AbortController | null>(null)
+
+  useEffect(() => () => request.current?.abort(), [])
 
   async function submit(event: FormEvent) {
     event.preventDefault()
     if (!value.trim() || loading || !allowed) return
+    const controller = new AbortController()
+    request.current = controller
+    const { signal } = controller
     setRecord(undefined)
     setIssue('')
     setLoading(true)
     try {
-      setRecord(await api.trace(value.trim()))
+      const next = await api.trace(value.trim(), signal)
+      if (!signal.aborted) setRecord(next)
     } catch (error) {
-      setIssue(message(error))
+      if (!signal.aborted) setIssue(message(error, !demo))
     } finally {
-      setLoading(false)
+      if (!signal.aborted) setLoading(false)
+      request.current = null
     }
   }
 
@@ -330,13 +345,13 @@ export function TraceLookup({ api, initial, allowed }: { api: ApiClient; initial
           {loading ? <LoaderCircle className="spin" size={17} /> : <Search size={17} />} 查询
         </button>
       </div>
-      <button className="text-button demo-select" type="button" disabled={loading || !allowed}
-        onClick={() => { setValue(demoTraceId); setIssue(''); setRecord(undefined) }}>填入演示编号</button>
+      {demo && <button className="text-button demo-select" type="button" disabled={loading || !allowed}
+        onClick={() => { setValue(demoTraceId); setIssue(''); setRecord(undefined) }}>填入演示编号</button>}
     </form>
     {!allowed && <Notice error>当前账号没有溯源查档权限。</Notice>}
     {issue && <Notice error>{issue}</Notice>}
     {record && <section className="record" aria-live="polite">
-      <div className="row"><Check className="success-icon" size={22} /><h3>已找到模拟登记记录</h3></div>
+      <div className="row"><Check className="success-icon" size={22} /><h3>{demo ? '已找到模拟登记记录' : '已找到登记记录'}</h3></div>
       <dl className="record-grid">
         <div><dt>溯源编号</dt><dd className="mono">{record.trace_id}</dd></div>
         <div><dt>素材编号</dt><dd className="mono">{record.asset_id}</dd></div>
