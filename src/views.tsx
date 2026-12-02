@@ -146,6 +146,11 @@ const scenarioOptions: Record<Scenario, string> = {
 }
 
 type Retry = { file: File; key: string; asset?: Asset; input?: JobInput; location?: string; submittedAt: number }
+const requestLabels = {
+  upload: '正在上传文件…',
+  submit: '正在提交任务…',
+  status: '正在读取任务状态…',
+}
 const acceptedFiles = supportedVideoExtensions.map((extension) => '.' + extension).join(',')
 const supportedFormats = supportedVideoExtensions.map((extension) => extension.toUpperCase()).join('、')
 const uploadLimit = (maxUploadBytes / 1024 ** 2) + ' MiB'
@@ -169,13 +174,17 @@ export function TaskForm({ api, type, demo = true, onJob, onTrace, allowed, canT
   const [scenario, setScenario] = useState<Scenario>('candidate_found')
   const [dragging, setDragging] = useState(false)
   const [loadingDemo, setLoadingDemo] = useState(false)
-  const [busy, setBusy] = useState(false)
+  const [requestStage, setRequestStage] = useState<keyof typeof requestLabels>()
   const [issue, setIssue] = useState('')
   const [job, setJob] = useState<Job>()
   const retry = useRef<Retry | null>(null)
   const request = useRef<AbortController | null>(null)
   const read = type === 'extract'
+  const busy = requestStage !== undefined
   const locked = loadingDemo || busy || !allowed
+  const waitingLabel = requestStage && (requestStage === 'status' && job
+    ? jobStates[job.status] + '…'
+    : requestLabels[requestStage])
   const submitLabel = read ? (demo ? '开始模拟提取' : '开始提取') : (demo ? '生成演示成品' : '开始导出')
 
   useEffect(() => () => request.current?.abort(), [])
@@ -224,18 +233,24 @@ export function TaskForm({ api, type, demo = true, onJob, onTrace, allowed, canT
     const controller = new AbortController()
     request.current = controller
     const { signal } = controller
-    setBusy(true)
     setIssue('')
     if (!retry.current) setJob(undefined)
     const attempt = retry.current ?? { file, key: crypto.randomUUID(), submittedAt: Date.now() }
     retry.current = attempt
     try {
-      attempt.asset ??= await api.upload(attempt.file, read ? 'sample' : 'source', signal)
+      if (!attempt.asset) {
+        setRequestStage('upload')
+        attempt.asset = await api.upload(attempt.file, read ? 'sample' : 'source', signal)
+      }
       if (signal.aborted) return
       if (read && demo) setDemoScenario(attempt.asset.asset_id, scenario)
       attempt.input ??= read ? { type: 'extract', asset_id: attempt.asset.asset_id }
         : { type: 'embed', asset_id: attempt.asset.asset_id, visible_watermark: visible }
-      if (!attempt.location) attempt.location = (await api.submit(attempt.input, attempt.key, signal)).location
+      if (!attempt.location) {
+        setRequestStage('submit')
+        attempt.location = (await api.submit(attempt.input, attempt.key, signal)).location
+      }
+      setRequestStage('status')
       // Poll the same job after an interrupted status request.
       while (!signal.aborted) {
         const next = await api.job(attempt.location, signal)
@@ -259,7 +274,7 @@ export function TaskForm({ api, type, demo = true, onJob, onTrace, allowed, canT
       if (error instanceof ApiError && [401, 403, 404, 409, 413, 415, 422].includes(error.status)) retry.current = null
       setIssue(message(error, !demo))
     } finally {
-      if (!signal.aborted) setBusy(false)
+      if (!signal.aborted) setRequestStage(undefined)
       request.current = null
     }
   }
@@ -312,7 +327,7 @@ export function TaskForm({ api, type, demo = true, onJob, onTrace, allowed, canT
           <button className={'button ' + (!read && job?.status === 'succeeded' ? 'secondary' : 'primary')}
             type="submit" disabled={!file || locked}>
             {busy ? <LoaderCircle size={17} className="spin" /> : read && <ScanLine size={17} />}
-            {busy ? '任务处理中…' : issue && retry.current ? '重试请求' : submitLabel}
+            {waitingLabel ?? (issue && retry.current ? '重试请求' : submitLabel)}
           </button>
         </div>
       </form>
@@ -320,8 +335,8 @@ export function TaskForm({ api, type, demo = true, onJob, onTrace, allowed, canT
     <section className="job-output">
       <div className="panel-title"><h2>{read ? '提取结果' : '导出成品'}</h2></div>
       {job ? <JobResult key={job.job_id} api={api} job={job} demo={demo} onTrace={onTrace} canTrace={canTrace} />
-        : <p className="empty" role="status">{busy ? '正在提交任务…'
-          : read ? '提交样本后显示候选编号。' : '导出完成后显示溯源编号和下载入口。'}</p>}
+        : <p className="empty" role="status">{waitingLabel ?? (read
+          ? '提交样本后显示候选编号。' : '导出完成后显示溯源编号和下载入口。')}</p>}
       {!demo && job && <p className="muted job-reference">任务编号 <span className="mono">{job.job_id}</span></p>}
     </section>
   </div>
