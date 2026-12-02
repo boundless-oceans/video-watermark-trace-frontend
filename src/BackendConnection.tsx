@@ -1,6 +1,8 @@
-import { useRef, useState, type FormEvent } from 'react'
+import { useState, type FormEvent, type ReactNode } from 'react'
+import { UserRound } from 'lucide-react'
 import { ApiError, createHttpApi, type Account, type ApiClient, type Permission } from './api'
 import { Notice, TaskForm, TraceLookup } from './views'
+import { WorkspaceShell, type WorkspaceView } from './WorkspaceShell'
 
 const permissionLabels: Record<Permission, string> = {
   'watermark:embed': '录像导出',
@@ -8,13 +10,32 @@ const permissionLabels: Record<Permission, string> = {
   'trace:read': '溯源查档',
 }
 
-export function BackendConnection() {
+const permissionViews = {
+  'watermark:embed': 'embed',
+  'watermark:extract': 'extract',
+  'trace:read': 'trace',
+} as const satisfies Record<Permission, WorkspaceView>
+const permissions = Object.keys(permissionViews) as Permission[]
+
+function availableViews(account?: Account) {
+  return permissions.filter((permission) => account?.permissions.includes(permission))
+    .map((permission) => permissionViews[permission])
+}
+
+export function BackendConnection({ modeSelector }: { modeSelector: ReactNode }) {
   const [token, setToken] = useState('')
   const [connection, setConnection] = useState<{ api: ApiClient; account: Account }>()
   const [accountError, setAccountError] = useState('')
   const [checkingAccount, setCheckingAccount] = useState(false)
   const [health, setHealth] = useState<'idle' | 'checking' | 'online' | 'offline'>('idle')
+  const [view, setView] = useState<WorkspaceView>('connect')
   const account = connection?.account
+  const items = availableViews(account)
+
+  function navigate(next: WorkspaceView) {
+    setView(next)
+    window.scrollTo(0, 0)
+  }
 
   async function checkHealth() {
     setHealth('checking')
@@ -30,6 +51,7 @@ export function BackendConnection() {
     setToken(value)
     setConnection(undefined)
     setAccountError('')
+    setView('connect')
   }
 
   async function checkAccount(event: FormEvent) {
@@ -41,7 +63,9 @@ export function BackendConnection() {
     setAccountError('')
     try {
       const api = createHttpApi(credential)
-      setConnection({ api, account: await api.me(AbortSignal.timeout(5000)) })
+      const profile = await api.me(AbortSignal.timeout(5000))
+      setConnection({ api, account: profile })
+      navigate(availableViews(profile)[0] ?? 'connect')
     } catch (error) {
       setAccountError(error instanceof ApiError && error.status === 401
         ? '凭证无效，请重新粘贴后端的测试凭证。'
@@ -51,23 +75,18 @@ export function BackendConnection() {
     }
   }
 
-  return <main>
+  return <WorkspaceShell view={view} items={[...items, 'connect']} navigate={navigate}
+    controls={<>{modeSelector}{account && <div className="account">
+      <UserRound size={16} aria-hidden="true" /><span>{account.account_id}</span>
+    </div>}</>}>
+  <main>
+    <div hidden={view !== 'connect'}>
     <div className="page-heading">
       <h1>连接真实后端</h1>
       <p>检查 API 是否可达，并确认测试账号的操作权限。</p>
     </div>
-    <div className="workspace-grid">
-      <section className="panel">
-        <div className="panel-title"><h2>服务连接</h2></div>
-        <div className="result-block">
-          <button className="button primary" disabled={health === 'checking'} onClick={() => void checkHealth()}>
-            {health === 'checking' ? '检查中…' : '检查后端连接'}
-          </button>
-          {health === 'online' && <p role="status">后端服务可达</p>}
-          {health === 'offline' && <Notice error>无法连接后端，请确认 FastAPI 已在本机 8000 端口启动。</Notice>}
-        </div>
-      </section>
-      <section className="panel trace-panel">
+    <div className="panel workspace-grid">
+      <section className="trace-panel">
         <div className="panel-title"><h2>测试账号</h2></div>
         <form onSubmit={(event) => void checkAccount(event)}>
           <label htmlFor="backend-token">测试 Bearer 凭证</label>
@@ -85,44 +104,55 @@ export function BackendConnection() {
         {accountError && <Notice error>{accountError}</Notice>}
         {account && <div className="record" role="status">
           <dl className="record-grid">
-            <div><dt>账号</dt><dd>{account.account_id}</dd></div>
             <div><dt>可用操作</dt><dd>{account.permissions.map((permission) => permissionLabels[permission]).join('、') || '无'}</dd></div>
           </dl>
         </div>}
       </section>
+      <section className="job-output">
+        <div className="panel-title"><h2>服务连接</h2></div>
+        <div className="result-block">
+          <button className="button secondary" disabled={health === 'checking'} onClick={() => void checkHealth()}>
+            {health === 'checking' ? '检查中…' : '检查后端连接'}
+          </button>
+          {health === 'online' && <p role="status">后端服务可达</p>}
+          {health === 'offline' && <Notice error>无法连接后端，请确认 FastAPI 已在本机 8000 端口启动。</Notice>}
+        </div>
+      </section>
     </div>
-    {connection?.account.permissions.includes('watermark:embed') && <section aria-labelledby="real-export-title">
-      <div className="page-heading workflow-heading">
-        <h2 id="real-export-title">录像导出</h2>
-        <p>所选录像将上传到本机后端，由 Worker 加水印并生成供下载的副本。</p>
-      </div>
+    </div>
+    {connection && items.includes('embed') && <section
+      aria-labelledby="real-export-title" hidden={view !== 'embed'}>
+      <div className="page-heading"><h1 id="real-export-title">录像导出</h1></div>
       <TaskForm api={connection.api} type="embed" demo={false} allowed />
     </section>}
-    {connection && <Investigation api={connection.api} permissions={connection.account.permissions} />}
+    {connection && <Investigation api={connection.api} permissions={connection.account.permissions}
+      view={view} onOpenTrace={() => navigate('trace')} />}
   </main>
+  </WorkspaceShell>
 }
 
-function Investigation({ api, permissions }: { api: ApiClient; permissions: Permission[] }) {
+function Investigation({ api, permissions, view, onOpenTrace }: {
+  api: ApiClient; permissions: Permission[]; view: WorkspaceView; onOpenTrace: () => void
+}) {
   const [traceTarget, setTraceTarget] = useState({ id: '', sequence: 0 })
-  const traceSection = useRef<HTMLElement>(null)
   const canTrace = permissions.includes('trace:read')
 
   function openTrace(id: string) {
     setTraceTarget(({ sequence }) => ({ id, sequence: sequence + 1 }))
-    traceSection.current?.scrollIntoView({ block: 'start' })
+    onOpenTrace()
   }
 
   return <>
-    {permissions.includes('watermark:extract') && <section aria-labelledby="real-extract-title">
-      <div className="page-heading workflow-heading">
-        <h2 id="real-extract-title">样本提取</h2>
+    {permissions.includes('watermark:extract') && <section aria-labelledby="real-extract-title" hidden={view !== 'extract'}>
+      <div className="page-heading">
+        <h1 id="real-extract-title">样本提取</h1>
         <p>上传待查视频，由后端提取溯源候选编号。</p>
       </div>
       <TaskForm api={api} type="extract" demo={false} allowed canTrace={canTrace} onTrace={openTrace} />
     </section>}
-    {canTrace && <section ref={traceSection} aria-labelledby="real-trace-title">
-      <div className="page-heading workflow-heading">
-        <h2 id="real-trace-title">溯源查档</h2>
+    {canTrace && <section aria-labelledby="real-trace-title" hidden={view !== 'trace'}>
+      <div className="page-heading">
+        <h1 id="real-trace-title">溯源查档</h1>
         <p>输入溯源编号，查询对应的分发登记。</p>
       </div>
       <TraceLookup key={traceTarget.sequence} api={api} initial={traceTarget.id} demo={false} allowed />

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import {
-  ArrowRight, Check, CircleAlert, Download, FileVideo, Fingerprint, FlaskConical,
-  LoaderCircle, ScanLine, Search, ShieldCheck, UploadCloud, X,
+  ArrowRight, Check, CircleAlert, Copy, Download, FileVideo, Fingerprint, FlaskConical,
+  LoaderCircle, ScanLine, Search, UploadCloud,
 } from 'lucide-react'
 import {
   ApiError, hasSupportedVideoExtension, maxUploadBytes, supportedVideoExtensions,
@@ -52,9 +52,19 @@ export function JobResult({ api, job, demo = true, onTrace, canTrace }: {
 }) {
   const [downloading, setDownloading] = useState(false)
   const [downloadIssue, setDownloadIssue] = useState('')
+  const [copyMessage, setCopyMessage] = useState('')
   const downloadRequest = useRef<AbortController | null>(null)
 
   useEffect(() => () => downloadRequest.current?.abort(), [])
+
+  async function copyTrace(id: string) {
+    try {
+      await navigator.clipboard.writeText(id)
+      setCopyMessage('已复制编号')
+    } catch {
+      setCopyMessage('复制失败，请手动选择并复制编号。')
+    }
+  }
 
   async function download(id: string) {
     const controller = new AbortController()
@@ -92,9 +102,14 @@ export function JobResult({ api, job, demo = true, onTrace, canTrace }: {
     return <section className="result-block">
       <div className="row"><Check className="success-icon" size={22} /><h3>{demo ? '演示成品已就绪' : '带水印成品已就绪'}</h3></div>
       <dl className="record-grid">
-        <div><dt>{demo ? '模拟溯源编号' : '溯源编号'}</dt><dd className="mono">{result.trace_id}</dd></div>
+        <div><dt>{demo ? '模拟溯源编号' : '溯源编号'}</dt><dd className="trace-value">
+          <span className="mono">{result.trace_id}</span>
+          <button className="icon-button" type="button" aria-label="复制编号" title="复制编号"
+            onClick={() => void copyTrace(result.trace_id)}><Copy size={16} aria-hidden="true" /></button>
+        </dd></div>
         <div><dt>成品到期时间</dt><dd>{formatDate(result.artifact_expires_at)}</dd></div>
       </dl>
+      <p className={copyMessage ? 'muted' : 'sr-only'} role="status">{copyMessage}</p>
       <div className="actions">
         <button className="button primary" onClick={() => void download(result.artifact_id)} disabled={downloading}>
           {downloading ? <LoaderCircle size={17} className="spin" /> : <Download size={17} />}
@@ -249,24 +264,35 @@ export function TaskForm({ api, type, demo = true, onJob, onTrace, allowed, canT
     }
   }
 
-  return <div className="workspace-grid">
-    <section className="panel workflow">
-      <div className="panel-title"><h2>{read ? '上传待查视频' : '导入录像'}</h2></div>
+  return <div className="panel workspace-grid">
+    <section className="workflow">
+      <div className="panel-title"><h2>{read ? '上传待查视频' : '源录像'}</h2></div>
       <form onSubmit={(event) => void submit(event)}>
-        <label className={'dropzone' + (dragging ? ' dragging' : '') + (locked ? ' locked' : '')}
+        <label className={'dropzone' + (file ? ' filled' : '') + (dragging ? ' dragging' : '') + (locked ? ' locked' : '')}
           onDragOver={(event) => { event.preventDefault(); if (!locked) setDragging(true) }}
           onDragLeave={() => setDragging(false)}
           onDrop={(event) => { event.preventDefault(); setDragging(false); if (!locked) choose(event.dataTransfer.files[0]) }}>
           <input type="file" accept={acceptedFiles} disabled={locked} aria-label={read ? '选择待查视频' : '选择录像'}
             onChange={(event) => { choose(event.currentTarget.files?.[0]); event.currentTarget.value = '' }} />
-          <span className="upload-icon"><UploadCloud size={25} /></span>
-          <strong>点击选择文件，或拖放视频到此处</strong>
-          <small>{supportedFormats} · 单个文件不超过 {uploadLimit}</small>
+          {file ? <>
+            <FileVideo size={20} aria-hidden="true" />
+            <span className="file-info"><strong>{file.name}</strong>
+              <small>{file.size >= 1_000_000
+                ? (file.size / 1_000_000).toFixed(1) + ' MB'
+                : (file.size / 1_000).toFixed(1) + ' KB'}</small>
+            </span>
+            <span className="replace-file">更换文件</span>
+          </> : <>
+            <UploadCloud size={20} aria-hidden="true" />
+            <span className="file-info"><strong>点击选择文件，或拖放视频到此处</strong>
+              <small>{supportedFormats} / 最大 {uploadLimit}</small>
+            </span>
+          </>}
         </label>
-        {file && <div className="selected-file">
-          <FileVideo size={21} /><div><strong>{file.name}</strong><small>{(file.size / 1024).toFixed(1)} KB</small></div>
-          <button type="button" className="icon-button" aria-label="移除文件" disabled={locked}
-            onClick={() => { setFile(undefined); clearResult() }}><X size={18} /></button>
+        {file && <div className="file-tools">
+          <small>{supportedFormats} / 最大 {uploadLimit}</small>
+          <button type="button" className="text-button" disabled={locked}
+            onClick={() => { setFile(undefined); clearResult() }}>移除文件</button>
         </div>}
         {demo && !file && <button type="button" className="text-button demo-select" disabled={locked} onClick={() => void useDemo()}>
           {loadingDemo ? '载入中…' : '使用演示录像'} <ArrowRight size={16} />
@@ -283,18 +309,19 @@ export function TaskForm({ api, type, demo = true, onJob, onTrace, allowed, canT
         {!allowed && <Notice error>当前账号没有此操作权限。</Notice>}
         {issue && <Notice error>{issue}</Notice>}
         <div className="actions">
-          <button className="button primary" type="submit" disabled={!file || locked}>
-            {busy ? <LoaderCircle size={17} className="spin" /> : read ? <ScanLine size={17} /> : <ShieldCheck size={17} />}
+          <button className={'button ' + (!read && job?.status === 'succeeded' ? 'secondary' : 'primary')}
+            type="submit" disabled={!file || locked}>
+            {busy ? <LoaderCircle size={17} className="spin" /> : read && <ScanLine size={17} />}
             {busy ? '任务处理中…' : issue && retry.current ? '重试请求' : submitLabel}
           </button>
         </div>
       </form>
     </section>
-    <section className="panel job-output">
-      <div className="panel-title"><h2>{read ? '提取结果' : '导出结果'}</h2></div>
+    <section className="job-output">
+      <div className="panel-title"><h2>{read ? '提取结果' : '导出成品'}</h2></div>
       {job ? <JobResult key={job.job_id} api={api} job={job} demo={demo} onTrace={onTrace} canTrace={canTrace} />
-        : <div className="empty"><span className="upload-icon">{read ? <Fingerprint size={24} /> : <FileVideo size={24} />}</span>
-          <p>{busy ? '正在提交任务…' : read ? '提交样本后在这里查看提取结果' : '生成后在这里查看编号并下载成品'}</p></div>}
+        : <p className="empty" role="status">{busy ? '正在提交任务…'
+          : read ? '提交样本后显示候选编号。' : '导出完成后显示溯源编号和下载入口。'}</p>}
       {!demo && job && <p className="muted job-reference">任务编号 <span className="mono">{job.job_id}</span></p>}
     </section>
   </div>
@@ -334,7 +361,7 @@ export function TraceLookup({ api, initial, allowed, demo = true }: {
     }
   }
 
-  return <section className="panel trace-panel">
+  return <section className="panel trace-panel lookup-panel">
     <div className="panel-title"><h2>查询登记记录</h2></div>
     <form onSubmit={(event) => void submit(event)}>
       <label htmlFor="trace-input">溯源编号</label>
