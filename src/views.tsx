@@ -151,6 +151,7 @@ const requestLabels = {
   submit: '正在提交任务…',
   status: '正在读取任务状态…',
 }
+const statusRequestTimeoutMs = 5000
 const acceptedFiles = supportedVideoExtensions.map((extension) => '.' + extension).join(',')
 const supportedFormats = supportedVideoExtensions.map((extension) => extension.toUpperCase()).join('、')
 const uploadLimit = (maxUploadBytes / 1024 ** 2) + ' MiB'
@@ -182,6 +183,7 @@ export function TaskForm({ api, type, demo = true, onJob, onTrace, allowed, canT
   const read = type === 'extract'
   const busy = requestStage !== undefined
   const locked = loadingDemo || busy || !allowed
+  const statusInterrupted = Boolean(issue && retry.current?.location)
   const waitingLabel = requestStage && (requestStage === 'status' && job
     ? jobStates[job.status] + '…'
     : requestLabels[requestStage])
@@ -253,7 +255,9 @@ export function TaskForm({ api, type, demo = true, onJob, onTrace, allowed, canT
       setRequestStage('status')
       // Poll the same job after an interrupted status request.
       while (!signal.aborted) {
-        const next = await api.job(attempt.location, signal)
+        const statusSignal = demo ? signal
+          : AbortSignal.any([signal, AbortSignal.timeout(statusRequestTimeoutMs)])
+        const next = await api.job(attempt.location, statusSignal)
         if (signal.aborted) return
         setJob(next)
         onJob?.({ job: next, filename: attempt.file.name, submittedAt: attempt.submittedAt })
@@ -272,7 +276,10 @@ export function TaskForm({ api, type, demo = true, onJob, onTrace, allowed, canT
         return
       }
       if (error instanceof ApiError && [401, 403, 404, 409, 413, 415, 422].includes(error.status)) retry.current = null
-      setIssue(message(error, !demo))
+      const readTimedOut = error instanceof DOMException && error.name === 'TimeoutError'
+      setIssue(retry.current?.location
+        ? (readTimedOut ? '查询任务状态超时。' : '未能读取最新任务状态。')
+        : message(error, !demo))
     } finally {
       if (!signal.aborted) setRequestStage(undefined)
       request.current = null
@@ -322,20 +329,23 @@ export function TaskForm({ api, type, demo = true, onJob, onTrace, allowed, canT
             onChange={(event) => { setVisible(event.target.checked); clearResult() }} />
         </label>}
         {!allowed && <Notice error>当前账号没有此操作权限。</Notice>}
-        {issue && <Notice error>{issue}</Notice>}
+        {issue && !statusInterrupted && <Notice error>{issue}</Notice>}
         <div className="actions">
           <button className={'button ' + (!read && job?.status === 'succeeded' ? 'secondary' : 'primary')}
             type="submit" disabled={!file || locked}>
             {busy ? <LoaderCircle size={17} className="spin" /> : read && <ScanLine size={17} />}
-            {waitingLabel ?? (issue && retry.current ? '重试请求' : submitLabel)}
+            {waitingLabel ?? (statusInterrupted ? '继续查询' : issue && retry.current ? '重试请求' : submitLabel)}
           </button>
         </div>
       </form>
     </section>
     <section className="job-output">
       <div className="panel-title"><h2>{read ? '提取结果' : '导出成品'}</h2></div>
+      {statusInterrupted && <Notice error>
+        {issue}{job ? '以下是上次查询的状态。' : '任务已受理。'}可以继续查询。
+      </Notice>}
       {job ? <JobResult key={job.job_id} api={api} job={job} demo={demo} onTrace={onTrace} canTrace={canTrace} />
-        : <p className="empty" role="status">{waitingLabel ?? (read
+        : !statusInterrupted && <p className="empty" role="status">{waitingLabel ?? (read
           ? '提交样本后显示候选编号。' : '导出完成后显示溯源编号和下载入口。')}</p>}
       {!demo && job && <p className="muted job-reference">任务编号 <span className="mono">{job.job_id}</span></p>}
     </section>
