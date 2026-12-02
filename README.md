@@ -13,6 +13,29 @@ npm run dev
 
 `npm run build` 执行 TypeScript 检查并生成 `dist/`。
 
+## 一键启动 Windows 本地演示
+
+将两个仓库放在同一目录，先安装前后端依赖，准备好 FFmpeg、FFprobe 和 VideoSeal 模型。在前端仓库执行：
+
+```powershell
+node scripts/start-local-demo.mjs
+```
+
+脚本启动本机 API、Worker 和 Vite。等终端显示「本地演示已就绪」，打开 `http://127.0.0.1:5173`，切到「真实模式」。在脚本终端输入 `1` 或 `2` 并回车，分别复制导出和调查测试凭证。凭证每次启动重新生成。按 `Ctrl+C` 或输入 `q` 并回车停止这次演示。
+
+默认使用当前终端的 `python`。如果 API 和 Worker 使用不同的 Python，或需要指定模型路径，可以在前端仓库创建不入 Git 的 `.env.demo.local`。以下是配置示例，路径按本机实际安装修改：
+
+```dotenv
+VWT_DEMO_PYTHON=C:/tools/conda/envs/vwt/python.exe
+VWT_DEMO_WORKER_PYTHON=C:/tools/conda/python.exe
+VWT_DEMO_WORKER_PYTHONPATH=C:/tools/conda/envs/vwt/Lib/site-packages
+VWT_FFMPEG=C:/tools/conda/envs/vwt/Library/bin/ffmpeg.exe
+VWT_FFPROBE=C:/tools/conda/envs/vwt/Library/bin/ffprobe.exe
+VWT_VIDEOSEAL_MODEL=C:/models/y_256b_img.jit
+```
+
+API 和 Worker 使用同一个后端配置和数据目录。已有服务占用本机 8000 或 5173 端口时，脚本会报出对应端口。
+
 ## 配置自己的演示视频
 
 把测试 MP4 放在 `public/videos/`，然后编辑 `public/config.yml`。路径相对于 `public/`，用正斜杠分隔。
