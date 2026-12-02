@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import {
-  Activity, ArrowDownToLine, ChevronRight, CircleCheck,
-  Clapperboard, FileVideo, ScanLine,
+  ArrowDownToLine, ChevronRight, FileVideo, ScanLine,
   ShieldCheck, X,
 } from 'lucide-react'
 import type { Account } from './api'
@@ -25,28 +24,19 @@ function Dashboard({ entries, navigate, onDetail }: {
   const [filter, setFilter] = useState<'all' | 'embed' | 'extract'>('all')
   const visible = entries.filter((entry) => filter === 'all' || filter === entry.job.type)
   const stats = [
-    { label: '任务总数', count: entries.length, icon: Clapperboard, color: 'blue' },
-    { label: '处理中', count: entries.filter(({ job }) => job.status === 'queued' || job.status === 'running').length, icon: Activity, color: 'violet' },
-    { label: '已完成', count: entries.filter(({ job }) => job.status === 'succeeded').length, icon: CircleCheck, color: 'green' },
+    { label: '任务总数', count: entries.length },
+    { label: '处理中', count: entries.filter(({ job }) => job.status === 'queued' || job.status === 'running').length },
+    { label: '已完成', count: entries.filter(({ job }) => job.status === 'succeeded').length },
   ]
 
   return <>
-    <section className="hero">
-      <div className="hero-copy">
-        <h1>监控视频水印溯源</h1>
-        <p>为分发录像嵌入水印，从外泄片段找回分发记录。</p>
-        <div className="actions">
-          <button className="button hero-primary" onClick={() => navigate('embed')}><ArrowDownToLine size={17} /> 新建导出任务</button>
-          <button className="button hero-secondary" onClick={() => navigate('extract')}><ScanLine size={17} /> 提取水印</button>
-        </div>
+    <div className="page-heading dashboard-heading">
+      <h1>工作台</h1>
+      <div className="actions">
+        <button className="button secondary" onClick={() => navigate('extract')}><ScanLine size={16} /> 提取水印</button>
+        <button className="button primary" onClick={() => navigate('embed')}><ArrowDownToLine size={16} /> 新建导出任务</button>
       </div>
-    </section>
-    <section className="stats" aria-label="任务统计">
-      {stats.map(({ label, count, icon: Icon, color }) => <div className="stat" key={label}>
-        <div className={'stat-icon ' + color}><Icon size={23} strokeWidth={1.8} /></div>
-        <div><p>{label}</p><strong>{count}</strong></div>
-      </div>)}
-    </section>
+    </div>
     <section className="panel tasks">
       <div className="panel-title tasks-title">
         <div><h2>近期任务</h2><p>当前会话中的演示任务和状态</p></div>
@@ -56,6 +46,9 @@ function Dashboard({ entries, navigate, onDetail }: {
           </select>
         </label>
       </div>
+      <dl className="stats" aria-label="任务统计">
+        {stats.map(({ label, count }) => <div key={label}><dt>{label}</dt><dd>{count}</dd></div>)}
+      </dl>
       <div className="table-scroll">
         <table>
           <thead><tr><th scope="col">文件名称</th><th scope="col">任务类型</th><th scope="col">状态</th><th scope="col">提交时间</th><th scope="col"><span className="sr-only">操作</span></th></tr></thead>
@@ -150,8 +143,8 @@ function Workspace({ role, onRoleChange, modeSelector }: {
         {(view === 'extract' || view === 'trace') && <div className="page-heading">
           <h1>{navigation[view].label}</h1><p>{pageDescriptions[view]}</p>
         </div>}
-        <section className="export-workspace" aria-labelledby="demo-export-title" hidden={view !== 'embed'}>
-          <h1 id="demo-export-title">录像导出</h1>
+        <section aria-labelledby="demo-export-title" hidden={view !== 'embed'}>
+          <div className="page-heading"><h1 id="demo-export-title">录像导出</h1></div>
           <TaskForm api={api} type="embed" onJob={upsert} onTrace={openTrace}
             allowed={account?.permissions.includes('watermark:embed') ?? false} canTrace={canTrace} />
         </section>

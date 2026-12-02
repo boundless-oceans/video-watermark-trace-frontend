@@ -85,18 +85,8 @@ export function BackendConnection({ modeSelector }: { modeSelector: ReactNode })
       <h1>连接真实后端</h1>
       <p>检查 API 是否可达，并确认测试账号的操作权限。</p>
     </div>
-    <div className="workspace-grid">
-      <section className="panel">
-        <div className="panel-title"><h2>服务连接</h2></div>
-        <div className="result-block">
-          <button className="button primary" disabled={health === 'checking'} onClick={() => void checkHealth()}>
-            {health === 'checking' ? '检查中…' : '检查后端连接'}
-          </button>
-          {health === 'online' && <p role="status">后端服务可达</p>}
-          {health === 'offline' && <Notice error>无法连接后端，请确认 FastAPI 已在本机 8000 端口启动。</Notice>}
-        </div>
-      </section>
-      <section className="panel trace-panel">
+    <div className="panel workspace-grid">
+      <section className="trace-panel">
         <div className="panel-title"><h2>测试账号</h2></div>
         <form onSubmit={(event) => void checkAccount(event)}>
           <label htmlFor="backend-token">测试 Bearer 凭证</label>
@@ -118,11 +108,21 @@ export function BackendConnection({ modeSelector }: { modeSelector: ReactNode })
           </dl>
         </div>}
       </section>
+      <section className="job-output">
+        <div className="panel-title"><h2>服务连接</h2></div>
+        <div className="result-block">
+          <button className="button secondary" disabled={health === 'checking'} onClick={() => void checkHealth()}>
+            {health === 'checking' ? '检查中…' : '检查后端连接'}
+          </button>
+          {health === 'online' && <p role="status">后端服务可达</p>}
+          {health === 'offline' && <Notice error>无法连接后端，请确认 FastAPI 已在本机 8000 端口启动。</Notice>}
+        </div>
+      </section>
     </div>
     </div>
-    {connection && items.includes('embed') && <section className="export-workspace"
+    {connection && items.includes('embed') && <section
       aria-labelledby="real-export-title" hidden={view !== 'embed'}>
-      <h1 id="real-export-title">录像导出</h1>
+      <div className="page-heading"><h1 id="real-export-title">录像导出</h1></div>
       <TaskForm api={connection.api} type="embed" demo={false} allowed />
     </section>}
     {connection && <Investigation api={connection.api} permissions={connection.account.permissions}
