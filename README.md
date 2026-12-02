@@ -36,6 +36,8 @@ VWT_VIDEOSEAL_MODEL=C:/models/y_256b_img.jit
 
 API 和 Worker 使用同一个后端配置和数据目录。已有服务占用本机 8000 或 5173 端口时，脚本会报出对应端口。
 
+换机器或启动出错时，可先运行 `node scripts/start-local-demo.mjs --check`。它会检查端口、前端依赖、API 和 Worker 的 Python 环境、配置、FFmpeg、FFprobe 及模型文件是否可读。它不会启动服务，也不会加载模型权重或执行视频处理。
+
 ## 配置自己的演示视频
 
 把测试 MP4 放在 `public/videos/`，然后编辑 `public/config.yml`。路径相对于 `public/`，用正斜杠分隔。

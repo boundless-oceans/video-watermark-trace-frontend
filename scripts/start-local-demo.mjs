@@ -17,13 +17,15 @@ const url = 'http://' + host + ':' + frontendPort
 
 const { values } = parseArgs({ options: {
   help: { type: 'boolean', short: 'h' },
+  check: { type: 'boolean' },
   python: { type: 'string' },
   'worker-python': { type: 'string' },
   model: { type: 'string' },
 } })
 
 if (values.help) {
-  console.log('Usage: node scripts/start-local-demo.mjs [--python EXE] [--worker-python EXE] [--model FILE]')
+  console.log('Usage: node scripts/start-local-demo.mjs [--check] [--python EXE] [--worker-python EXE] [--model FILE]')
+  console.log('--check validates local prerequisites without launching the services.')
   console.log('Environment: VWT_DEMO_PYTHON, VWT_DEMO_WORKER_PYTHON, VWT_DEMO_WORKER_PYTHONPATH.')
   console.log('Local defaults can be set in .env.demo.local.')
   console.log('The backend keeps using its existing config.yml and VWT_* settings.')
@@ -62,6 +64,45 @@ function stopChild(child) {
   child.kill()
 }
 
+function checkPython(label, exe, childEnv, code) {
+  const result = spawnSync(exe, ['-B', '-c', code], {
+    cwd: backendRoot, env: childEnv, encoding: 'utf8', timeout: 20_000, windowsHide: true,
+  })
+  if (result.error) throw new Error(label + ' Python 无法运行（' + result.error.code + '）。')
+  if (result.status !== 0) {
+    const detail = result.stderr?.trim() || '进程退出（' + (result.status ?? result.signal) + '）'
+    throw new Error(label + ' 检查失败。\n' + detail)
+  }
+  console.log(label + ' 检查通过。')
+}
+
+function checkPrerequisites(python, workerPython, apiEnv, workerEnv) {
+  checkPython('API', python, apiEnv, [
+    'import uvicorn',
+    'from vwt_api.app import create_app',
+    'from vwt_api.config import load_settings',
+    'load_settings()',
+  ].join('\n'))
+  checkPython('Worker', workerPython, workerEnv, [
+    'from shutil import which',
+    'from vwt_api.config import load_settings',
+    'from vwt_api.worker import main',
+    'settings = load_settings()',
+    'for binary in (settings.ffmpeg, settings.ffprobe):',
+    '    if which(binary) is None:',
+    '        raise SystemExit(f"FFmpeg/FFprobe executable not found: {binary}")',
+    'if settings.videoseal_model is None:',
+    '    raise SystemExit("Set videoseal_model in config.yml or VWT_VIDEOSEAL_MODEL.")',
+    'try:',
+    '    with settings.videoseal_model.open("rb") as model:',
+    '        if not model.read(1):',
+    '            raise SystemExit(f"VideoSeal model is empty: {settings.videoseal_model}")',
+    'except OSError as error:',
+    '    raise SystemExit(f"Cannot read VideoSeal model: {error}")',
+    'import torch',
+  ].join('\n'))
+}
+
 async function startDemo() {
   try {
     process.loadEnvFile(resolve(frontendRoot, '.env.demo.local'))
@@ -72,16 +113,23 @@ async function startDemo() {
     throw new Error('需要将 video-watermark-trace-backend 放在前端仓库的同级目录。')
   })
   await Promise.all([checkPort(apiPort), checkPort(frontendPort)])
-  const { createServer: createViteServer } = await import('vite')
+  const viteModule = await import('vite').catch((error) => {
+    throw new Error('无法加载 Vite，请先在前端仓库安装依赖。\n' + error.message)
+  })
   const python = values.python ?? process.env.VWT_DEMO_PYTHON ?? 'python'
   const workerPython = values['worker-python'] ?? process.env.VWT_DEMO_WORKER_PYTHON ?? python
-  const [exporter, investigator] = Array.from({ length: 2 }, () => randomBytes(32).toString('base64url'))
   const env = { ...process.env, PYTHONUNBUFFERED: '1', PYTHONIOENCODING: 'utf-8' }
   delete env.VWT_DEV_EXPORT_TOKEN
   delete env.VWT_DEV_INVESTIGATOR_TOKEN
   if (values.model) env.VWT_VIDEOSEAL_MODEL = resolve(values.model)
   const workerEnv = { ...env }
   if (env.VWT_DEMO_WORKER_PYTHONPATH) workerEnv.PYTHONPATH = env.VWT_DEMO_WORKER_PYTHONPATH
+  if (values.check) {
+    checkPrerequisites(python, workerPython, env, workerEnv)
+    console.log('Vite 可加载，本机 8000 和 5173 端口可用。')
+    return
+  }
+  const [exporter, investigator] = Array.from({ length: 2 }, () => randomBytes(32).toString('base64url'))
   const children = []
   const stop = new AbortController()
   const quit = () => stop.abort()
@@ -121,7 +169,7 @@ async function startDemo() {
       '--host', host, '--port', String(apiPort), '--no-access-log'],
     { ...env, VWT_DEV_EXPORT_TOKEN: exporter, VWT_DEV_INVESTIGATOR_TOKEN: investigator })
     launch('Worker', workerPython, ['-B', '-m', 'vwt_api.worker'], workerEnv)
-    vite = await createViteServer({ root: frontendRoot, server: { host, port: frontendPort, strictPort: true } })
+    vite = await viteModule.createServer({ root: frontendRoot, server: { host, port: frontendPort, strictPort: true } })
     await vite.listen()
     const deadline = Date.now() + 90_000
     while (!stop.signal.aborted) {
