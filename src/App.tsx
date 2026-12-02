@@ -1,23 +1,18 @@
 import { useEffect, useRef, useState } from 'react'
 import {
   Activity, ArrowDownToLine, ChevronRight, CircleCheck,
-  Clapperboard, FileVideo, Fingerprint, FlaskConical, LayoutDashboard, ScanLine,
+  Clapperboard, FileVideo, ScanLine,
   ShieldCheck, X,
 } from 'lucide-react'
 import type { Account } from './api'
 import { BackendConnection } from './BackendConnection'
 import { createDemoApi, demoEntries, type DemoRole, type JobEntry } from './mock'
 import { formatDate, JobResult, jobLabels, Notice, Status, TaskForm, TraceLookup } from './views'
+import { navigation, WorkspaceShell } from './WorkspaceShell'
 
-const navigation = {
-  overview: { label: '工作台', icon: LayoutDashboard },
-  embed: { label: '录像导出', icon: ArrowDownToLine },
-  extract: { label: '样本提取', icon: ScanLine },
-  trace: { label: '溯源查档', icon: Fingerprint },
-}
-type View = keyof typeof navigation
+const demoViews = ['overview', 'embed', 'extract', 'trace'] as const
+type View = typeof demoViews[number]
 const pageDescriptions = {
-  embed: '为授权分发的录像生成带水印的副本。',
   extract: '提交待查片段，读取其中的水印候选编号。',
   trace: '按水印编号查询对应的分发副本及申请记录。',
 }
@@ -88,13 +83,7 @@ export default function App() {
     <option value="backend">真实模式</option>
   </select>
 
-  if (mode === 'backend') return <div className="body">
-    <header className="topbar">
-      <div className="breadcrumbs"><strong>录像水印工作台</strong></div>
-      {modeSelector}
-    </header>
-    <BackendConnection />
-  </div>
+  if (mode === 'backend') return <BackendConnection modeSelector={modeSelector} />
 
   return <Workspace key={role} role={role} onRoleChange={setRole} modeSelector={modeSelector} />
 }
@@ -145,45 +134,27 @@ function Workspace({ role, onRoleChange, modeSelector }: {
   const canTrace = account?.permissions.includes('trace:read') ?? false
   const onDetail = (entry: JobEntry) => setDetailId(entry.job.job_id)
 
-  return <div className="app-shell">
-    <aside className="sidebar">
-      <button type="button" className="brand" onClick={() => navigate('overview')}>
-        <span className="brand-mark"><ShieldCheck size={24} strokeWidth={2} /></span>
-        <span><strong>录像水印工作台</strong><small>VIDEO TRACE</small></span>
-      </button>
-      <div className="sidebar-label">工作区</div>
-      <nav aria-label="主导航">
-        {(Object.keys(navigation) as View[]).map((key) => {
-          const { label, icon: Icon } = navigation[key]
-          return <button type="button" key={key} className={view === key ? 'nav-link active' : 'nav-link'}
-            aria-current={view === key ? 'page' : undefined} onClick={() => navigate(key)}>
-            <Icon size={19} strokeWidth={1.8} /> <span>{label}</span>
-          </button>
-        })}
-      </nav>
-      <div className="sidebar-foot"><FlaskConical size={17} /> <span>模拟处理 · 本地演示</span></div>
-    </aside>
-    <div className="body">
-      <header className="topbar">
-        <div className="breadcrumbs"><span>工作区</span><ChevronRight size={14} /><strong>{navigation[view].label}</strong></div>
-        <div className="topbar-right">{modeSelector}<div className="account">
+  return <WorkspaceShell view={view} items={demoViews}
+    navigate={navigate}
+    controls={<>{modeSelector}<div className="account">
           <select aria-label="模拟账号" title={account?.account_id} value={role}
             onChange={(event) => onRoleChange(event.target.value as DemoRole)}>
             <option value="operator">全部权限</option>
             <option value="exporter">导出账号</option>
             <option value="investigator">调查账号</option>
           </select>
-        </div></div>
-      </header>
+        </div></>}>
       <main>
         {accountError && <Notice error>演示账号加载失败，请刷新页面。</Notice>}
-        {view === 'overview' ? <Dashboard entries={entries} navigate={navigate} onDetail={onDetail} /> : <div className="page-heading">
+        {view === 'overview' && <Dashboard entries={entries} navigate={navigate} onDetail={onDetail} />}
+        {(view === 'extract' || view === 'trace') && <div className="page-heading">
           <h1>{navigation[view].label}</h1><p>{pageDescriptions[view]}</p>
         </div>}
-        <div hidden={view !== 'embed'}>
+        <section className="export-workspace" aria-labelledby="demo-export-title" hidden={view !== 'embed'}>
+          <h1 id="demo-export-title">录像导出</h1>
           <TaskForm api={api} type="embed" onJob={upsert} onTrace={openTrace}
             allowed={account?.permissions.includes('watermark:embed') ?? false} canTrace={canTrace} />
-        </div>
+        </section>
         <div hidden={view !== 'extract'}>
           <TaskForm api={api} type="extract" onJob={upsert} onTrace={openTrace}
             allowed={account?.permissions.includes('watermark:extract') ?? false} canTrace={canTrace} />
@@ -191,7 +162,6 @@ function Workspace({ role, onRoleChange, modeSelector }: {
         {view === 'trace' && <TraceLookup key={traceTarget.sequence} api={api} initial={traceTarget.id} allowed={canTrace} />}
         <footer><ShieldCheck size={16} /> 模拟模式下，所选视频仅用于本机演示，成品和查档结果均为模拟数据。</footer>
       </main>
-    </div>
     <dialog ref={dialog} onClose={() => setDetailId(undefined)} aria-labelledby="detail-title">
       {detail && <>
         <div className="dialog-head"><div><h2 id="detail-title">{jobLabels[detail.job.type]}</h2><p>{detail.filename}</p>
@@ -201,5 +171,5 @@ function Workspace({ role, onRoleChange, modeSelector }: {
         <JobResult key={detail.job.job_id} api={api} job={detail.job} onTrace={openTrace} canTrace={canTrace} />
       </>}
     </dialog>
-  </div>
+  </WorkspaceShell>
 }
