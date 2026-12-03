@@ -106,21 +106,24 @@ export function BackendConnection({ modeSelector }: { modeSelector: ReactNode })
     <div hidden={view !== 'connect'}>
     <div className="page-heading">
       <h1>连接真实后端</h1>
-      <p>检查 API 是否可达，并确认测试账号的操作权限。</p>
+      <p>检查后端连接并验证当前账号的操作权限。</p>
     </div>
     <div className="panel workspace-grid">
       <section className="trace-panel">
-        <div className="panel-title"><h2>测试账号</h2></div>
+        <div className="panel-title"><h2>账号验证</h2></div>
         <form onSubmit={(event) => void checkAccount(event)}>
-          <label htmlFor="backend-token">测试 Bearer 凭证</label>
+          <label htmlFor="backend-token">Bearer 凭证</label>
           <div className="search-row">
-            <input id="backend-token" type="password" autoComplete="off" value={token}
+            <input id="backend-token" type="password" autoComplete="off" aria-describedby="credential-help" value={token}
               disabled={checkingAccount} onChange={(event) => changeToken(event.target.value)} />
             <button className="button primary" type="submit" disabled={checkingAccount || !token.trim()}>
               {checkingAccount ? '验证中…' : '验证账号'}
             </button>
           </div>
-          <p className="muted">凭证只保留在当前页面，切回模拟模式或刷新即清除。</p>
+          <p className="muted" id="credential-help">
+            按后端当前认证模式，粘贴启动终端提供的联调凭证或管理员签发的个人凭证。
+            凭证只保留在当前页面，切回模拟模式或刷新即清除。
+          </p>
           {token && <div className="actions"><button className="text-button" type="button"
             disabled={checkingAccount} onClick={() => changeToken('')}>清除凭证</button></div>}
         </form>
