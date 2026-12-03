@@ -8,6 +8,13 @@ export function hasSupportedVideoExtension(filename: string) {
   return supportedVideoExtensions.includes(extension)
 }
 export type Asset = { asset_id: string; purpose: Purpose; expires_at: string }
+export type Recording = {
+  recording_id: string
+  camera_id: string
+  starts_at: string
+  ends_at: string
+}
+export type RecordingCatalog = { recordings: Recording[] }
 export type JobType = 'embed' | 'extract'
 export type JobInput =
   | { type: 'embed'; asset_id: string; visible_watermark?: boolean }
@@ -34,6 +41,7 @@ export type TraceRecord = {
   issued_at: string
   artifact_ready_at: string
   requested_by: { account_id: string; permissions_at_request: Permission[] }
+  recording_source?: Recording
 }
 export type Fetcher = (url: string, init?: RequestInit) => Promise<Response>
 export type ApiClient = ReturnType<typeof createApi>
@@ -68,6 +76,14 @@ export function createApi(request: Fetcher) {
   return {
     health: (signal?: AbortSignal) => json<{ status: 'ok' }>(prefix + '/health', { signal }),
     me: (signal?: AbortSignal) => json<Account>(prefix + '/me', { signal }),
+    listRecordings: (signal?: AbortSignal) => json<RecordingCatalog>(prefix + '/recordings', { signal }),
+    stageRecordingAsset(recordingId: string, signal?: AbortSignal) {
+      const timeout = AbortSignal.timeout(150_000)
+      return json<Asset>(prefix + '/recordings/' + encodeURIComponent(recordingId) + '/assets', {
+        method: 'POST',
+        signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+      })
+    },
     upload(file: File, purpose: Purpose, signal?: AbortSignal) {
       const form = new FormData()
       form.append('file', file)
