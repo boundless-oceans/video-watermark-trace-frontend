@@ -102,12 +102,14 @@ export function createApi(request: Fetcher) {
   }
 }
 
-export function createHttpApi(token?: string) {
-  return createApi((url, init) => {
+export function createHttpApi(token?: string, onUnauthorized?: () => void) {
+  return createApi(async (url, init) => {
     const headers = new Headers(init?.headers)
     if (token) headers.set('Authorization', 'Bearer ' + token)
-    return fetch(url, {
+    const response = await fetch(url, {
       ...init, headers, mode: 'same-origin', credentials: 'omit', redirect: 'error', cache: 'no-store',
     })
+    if (token && response.status === 401 && !init?.signal?.aborted) onUnauthorized?.()
+    return response
   })
 }

@@ -1,4 +1,4 @@
-import { useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { UserRound } from 'lucide-react'
 import { ApiError, createHttpApi, type Account, type ApiClient, type Permission } from './api'
 import { Notice, TaskForm, TraceLookup } from './views'
@@ -39,8 +39,11 @@ export function BackendConnection({ modeSelector }: { modeSelector: ReactNode })
   const [checkingAccount, setCheckingAccount] = useState(false)
   const [health, setHealth] = useState<'idle' | 'checking' | 'online' | 'offline'>('idle')
   const [view, setView] = useState<WorkspaceView>('connect')
+  const activeApi = useRef<ApiClient | undefined>(undefined)
   const account = connection?.account
   const items = availableViews(account)
+
+  useEffect(() => () => { activeApi.current = undefined }, [])
 
   function navigate(next: WorkspaceView) {
     setView(next)
@@ -57,9 +60,14 @@ export function BackendConnection({ modeSelector }: { modeSelector: ReactNode })
     }
   }
 
-  function changeToken(value: string) {
-    setToken(value)
+  function forgetConnection() {
+    activeApi.current = undefined
     setConnection(undefined)
+  }
+
+  function changeToken(value: string) {
+    forgetConnection()
+    setToken(value)
     setAccountError('')
     setView('connect')
   }
@@ -69,11 +77,18 @@ export function BackendConnection({ modeSelector }: { modeSelector: ReactNode })
     const credential = token.trim()
     if (!credential || checkingAccount) return
     setCheckingAccount(true)
-    setConnection(undefined)
+    forgetConnection()
     setAccountError('')
     try {
-      const api = createHttpApi(credential)
+      const api: ApiClient = createHttpApi(credential, () => {
+        if (activeApi.current !== api) return
+        forgetConnection()
+        setToken('')
+        setAccountError('当前凭证已失效，请粘贴有效凭证后重新验证。')
+        navigate('connect')
+      })
       const profile = await api.me(AbortSignal.timeout(5000))
+      activeApi.current = api
       setConnection({ api, account: profile })
       navigate(availableViews(profile)[0] ?? 'connect')
     } catch (error) {
