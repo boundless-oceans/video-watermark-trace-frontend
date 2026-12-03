@@ -14,6 +14,7 @@ const host = '127.0.0.1'
 const apiPort = 8000
 const frontendPort = 5173
 const url = 'http://' + host + ':' + frontendPort
+const personalCredentialHint = '请使用后端账号管理命令签发的个人凭证。'
 
 const { values } = parseArgs({ options: {
   help: { type: 'boolean', short: 'h' },
@@ -64,7 +65,7 @@ function stopChild(child) {
   child.kill()
 }
 
-function checkPython(label, exe, childEnv, code) {
+function runPython(label, exe, childEnv, code) {
   const result = spawnSync(exe, ['-B', '-c', code], {
     cwd: backendRoot, env: childEnv, encoding: 'utf8', timeout: 20_000, windowsHide: true,
   })
@@ -73,17 +74,21 @@ function checkPython(label, exe, childEnv, code) {
     const detail = result.stderr?.trim() || '进程退出（' + (result.status ?? result.signal) + '）'
     throw new Error(label + ' 检查失败。\n' + detail)
   }
-  console.log(label + ' 检查通过。')
+  return result.stdout.trim()
 }
 
-function checkPrerequisites(python, workerPython, apiEnv, workerEnv) {
-  checkPython('API', python, apiEnv, [
-    'import uvicorn',
-    'from vwt_api.app import create_app',
+function readAuthMode(python, env) {
+  const mode = runPython('API', python, env, [
+    ...(values.check ? ['import uvicorn', 'from vwt_api.app import create_app'] : []),
     'from vwt_api.config import load_settings',
-    'load_settings()',
+    'print(getattr(load_settings(), "auth_mode", "dev"))',
   ].join('\n'))
-  checkPython('Worker', workerPython, workerEnv, [
+  if (mode !== 'dev' && mode !== 'local') throw new Error('无法识别后端的认证模式，请检查配置。')
+  return mode
+}
+
+function checkWorker(workerPython, workerEnv) {
+  runPython('Worker', workerPython, workerEnv, [
     'from shutil import which',
     'from vwt_api.config import load_settings',
     'from vwt_api.worker import main',
@@ -101,6 +106,7 @@ function checkPrerequisites(python, workerPython, apiEnv, workerEnv) {
     '    raise SystemExit(f"Cannot read VideoSeal model: {error}")',
     'import torch',
   ].join('\n'))
+  console.log('Worker 检查通过。')
 }
 
 async function startDemo() {
@@ -122,14 +128,17 @@ async function startDemo() {
   delete env.VWT_DEV_EXPORT_TOKEN
   delete env.VWT_DEV_INVESTIGATOR_TOKEN
   if (values.model) env.VWT_VIDEOSEAL_MODEL = resolve(values.model)
+  const authMode = readAuthMode(python, env)
   const workerEnv = { ...env }
   if (env.VWT_DEMO_WORKER_PYTHONPATH) workerEnv.PYTHONPATH = env.VWT_DEMO_WORKER_PYTHONPATH
   if (values.check) {
-    checkPrerequisites(python, workerPython, env, workerEnv)
+    console.log('API 检查通过。认证模式 ' + authMode)
+    checkWorker(workerPython, workerEnv)
     console.log('Vite 可加载，本机 8000 和 5173 端口可用。')
     return
   }
-  const [exporter, investigator] = Array.from({ length: 2 }, () => randomBytes(32).toString('base64url'))
+  const devTokens = authMode === 'dev' ? [randomBytes(32).toString('base64url'), randomBytes(32).toString('base64url')] : undefined
+  const apiEnv = devTokens ? { ...env, VWT_DEV_EXPORT_TOKEN: devTokens[0], VWT_DEV_INVESTIGATOR_TOKEN: devTokens[1] } : env
   const children = []
   const stop = new AbortController()
   const quit = () => stop.abort()
@@ -143,8 +152,12 @@ async function startDemo() {
     const command = line.trim().toLowerCase()
     if (command === 'q') return quit()
     if (command !== '1' && command !== '2') return
+    if (!devTokens) {
+      console.log(personalCredentialHint)
+      return
+    }
     const result = spawnSync('clip.exe', [], {
-      input: command === '1' ? exporter : investigator, windowsHide: true, timeout: 3000,
+      input: devTokens[Number(command) - 1], windowsHide: true, timeout: 3000,
     })
     console.log(result.status === 0 ? '已复制凭证。' : '无法复制凭证，请检查 Windows 剪贴板。')
   })
@@ -166,8 +179,7 @@ async function startDemo() {
 
   try {
     launch('API', python, ['-B', '-m', 'uvicorn', 'vwt_api.app:create_app', '--factory',
-      '--host', host, '--port', String(apiPort), '--no-access-log'],
-    { ...env, VWT_DEV_EXPORT_TOKEN: exporter, VWT_DEV_INVESTIGATOR_TOKEN: investigator })
+      '--host', host, '--port', String(apiPort), '--no-access-log'], apiEnv)
     launch('Worker', workerPython, ['-B', '-m', 'vwt_api.worker'], workerEnv)
     vite = await viteModule.createServer({ root: frontendRoot, server: { host, port: frontendPort, strictPort: true } })
     await vite.listen()
@@ -179,7 +191,9 @@ async function startDemo() {
     }
     if (!stop.signal.aborted) {
       console.log('本地演示已就绪 ' + url)
-      console.log('输入 1 并回车复制导出凭证，输入 2 并回车复制调查凭证。按 Ctrl+C 或输入 q 退出。')
+      console.log('认证模式 ' + authMode)
+      console.log(devTokens ? '输入 1 并回车复制导出凭证，输入 2 并回车复制调查凭证。' : personalCredentialHint)
+      console.log('按 Ctrl+C 或输入 q 退出。')
       await new Promise((finish) => stop.signal.addEventListener('abort', finish, { once: true }))
     }
   } catch (error) {
