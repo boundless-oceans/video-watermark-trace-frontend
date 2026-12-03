@@ -22,6 +22,16 @@ function availableViews(account?: Account) {
     .map((permission) => permissionViews[permission])
 }
 
+function accountVerificationMessage(error: unknown) {
+  if (error instanceof ApiError) {
+    if (error.status === 401) return '凭证无效或已失效，请粘贴有效凭证后再验证。'
+    if (error.status === 503 && error.code === 'service_unavailable') {
+      return '账号验证服务暂不可用，请稍后用当前凭证重试。'
+    }
+  }
+  return '无法验证账号，请先检查后端连接，再重试。'
+}
+
 export function BackendConnection({ modeSelector }: { modeSelector: ReactNode }) {
   const [token, setToken] = useState('')
   const [connection, setConnection] = useState<{ api: ApiClient; account: Account }>()
@@ -67,9 +77,7 @@ export function BackendConnection({ modeSelector }: { modeSelector: ReactNode })
       setConnection({ api, account: profile })
       navigate(availableViews(profile)[0] ?? 'connect')
     } catch (error) {
-      setAccountError(error instanceof ApiError && error.status === 401
-        ? '凭证无效，请重新粘贴后端的测试凭证。'
-        : '无法读取账号，请先检查后端连接，再重试。')
+      setAccountError(accountVerificationMessage(error))
     } finally {
       setCheckingAccount(false)
     }
