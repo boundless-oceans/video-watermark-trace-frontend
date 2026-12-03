@@ -5,7 +5,7 @@ import {
 } from 'lucide-react'
 import {
   ApiError, hasSupportedVideoExtension, maxUploadBytes, supportedVideoExtensions,
-  type ApiClient, type Asset, type Job, type JobInput, type JobType, type TraceRecord,
+  type ApiClient, type Asset, type Job, type JobInput, type JobType, type Recording, type TraceRecord,
 } from './api'
 import { fetchDemoVideo } from './demo-video'
 import { demoTraceId, setDemoScenario, type JobEntry, type Scenario } from './mock'
@@ -145,9 +145,11 @@ const scenarioOptions: Record<Scenario, string> = {
   failed: '处理失败',
 }
 
-type Retry = { file: File; key: string; asset?: Asset; input?: JobInput; location?: string; submittedAt: number }
+type Source = { kind: 'file'; file: File } | { kind: 'recording'; recording: Recording }
+type Retry = { source: Source; key: string; asset?: Asset; input?: JobInput; location?: string; submittedAt: number }
 const requestLabels = {
   upload: '正在上传文件…',
+  stage: '正在准备录像…',
   submit: '正在提交任务…',
   status: '正在读取任务状态…',
 }
@@ -170,7 +172,12 @@ export function TaskForm({ api, type, demo = true, onJob, onTrace, allowed, canT
   allowed: boolean
   canTrace?: boolean
 }) {
-  const [file, setFile] = useState<File>()
+  const [source, setSource] = useState<Source>()
+  const file = source?.kind === 'file' ? source.file : undefined
+  const [recordings, setRecordings] = useState<Recording[]>()
+  const [catalogIssue, setCatalogIssue] = useState('')
+  const [loadingCatalog, setLoadingCatalog] = useState(false)
+  const catalogRequest = useRef<AbortController | null>(null)
   const [visible, setVisible] = useState(false)
   const [scenario, setScenario] = useState<Scenario>('candidate_found')
   const [dragging, setDragging] = useState(false)
@@ -182,7 +189,7 @@ export function TaskForm({ api, type, demo = true, onJob, onTrace, allowed, canT
   const request = useRef<AbortController | null>(null)
   const read = type === 'extract'
   const busy = requestStage !== undefined
-  const locked = loadingDemo || busy || !allowed
+  const locked = loadingDemo || loadingCatalog || busy || !allowed
   const statusInterrupted = Boolean(issue && retry.current?.location)
   const waitingLabel = requestStage && (requestStage === 'status' && job
     ? jobStates[job.status] + '…'
@@ -190,6 +197,7 @@ export function TaskForm({ api, type, demo = true, onJob, onTrace, allowed, canT
   const submitLabel = read ? (demo ? '开始模拟提取' : '开始提取') : (demo ? '生成演示成品' : '开始导出')
 
   useEffect(() => () => request.current?.abort(), [])
+  useEffect(() => () => catalogRequest.current?.abort(), [])
 
   function clearResult() {
     retry.current = null
@@ -200,7 +208,7 @@ export function TaskForm({ api, type, demo = true, onJob, onTrace, allowed, canT
   function choose(candidate?: File) {
     if (!candidate) return
     clearResult()
-    setFile(undefined)
+    setSource(undefined)
     if (!candidate.size) {
       setIssue('请选择可供处理的非空视频文件。')
       return
@@ -213,7 +221,33 @@ export function TaskForm({ api, type, demo = true, onJob, onTrace, allowed, canT
       setIssue(fileIssues.unsupported_media)
       return
     }
-    setFile(candidate)
+    setSource({ kind: 'file', file: candidate })
+  }
+
+  async function loadRecordings() {
+    if (locked) return
+    const controller = new AbortController()
+    catalogRequest.current = controller
+    const { signal } = controller
+    setCatalogIssue('')
+    setLoadingCatalog(true)
+    try {
+      const catalog = await api.listRecordings(AbortSignal.any([signal, AbortSignal.timeout(5000)]))
+      if (signal.aborted) return
+      setRecordings(catalog.recordings)
+      if (source?.kind === 'recording' && !catalog.recordings.some((item) => item.recording_id === source.recording.recording_id)) {
+        setSource(undefined)
+        clearResult()
+      }
+    } catch (error) {
+      if (signal.aborted) return
+      setCatalogIssue(error instanceof ApiError && error.code === 'local_account_required'
+        ? '选择服务端录像需要个人账号。'
+        : message(error, true))
+    } finally {
+      if (!signal.aborted) setLoadingCatalog(false)
+      catalogRequest.current = null
+    }
   }
 
   async function useDemo() {
@@ -231,18 +265,24 @@ export function TaskForm({ api, type, demo = true, onJob, onTrace, allowed, canT
 
   async function submit(event: FormEvent) {
     event.preventDefault()
-    if (!file || locked) return
+    if (!source || locked) return
     const controller = new AbortController()
     request.current = controller
     const { signal } = controller
     setIssue('')
     if (!retry.current) setJob(undefined)
-    const attempt = retry.current ?? { file, key: crypto.randomUUID(), submittedAt: Date.now() }
+    const attempt = retry.current ?? { source, key: crypto.randomUUID(), submittedAt: Date.now() }
+    const selected = attempt.source
     retry.current = attempt
     try {
       if (!attempt.asset) {
-        setRequestStage('upload')
-        attempt.asset = await api.upload(attempt.file, read ? 'sample' : 'source', signal)
+        if (selected.kind === 'recording') {
+          setRequestStage('stage')
+          attempt.asset = await api.stageRecordingAsset(selected.recording.recording_id, signal)
+        } else {
+          setRequestStage('upload')
+          attempt.asset = await api.upload(selected.file, read ? 'sample' : 'source', signal)
+        }
       }
       if (signal.aborted) return
       if (read && demo) setDemoScenario(attempt.asset.asset_id, scenario)
@@ -260,23 +300,35 @@ export function TaskForm({ api, type, demo = true, onJob, onTrace, allowed, canT
         const next = await api.job(attempt.location, statusSignal)
         if (signal.aborted) return
         setJob(next)
-        onJob?.({ job: next, filename: attempt.file.name, submittedAt: attempt.submittedAt })
+        onJob?.({ job: next, filename: selected.kind === 'file' ? selected.file.name : selected.recording.camera_id,
+          submittedAt: attempt.submittedAt })
         if (next.status === 'failed' || next.status === 'succeeded') break
         await new Promise<void>((resolve) => window.setTimeout(resolve, demo ? 450 : 1000))
       }
       retry.current = null
     } catch (error) {
       if (signal.aborted) return
-      const fileIssue = error instanceof ApiError && !attempt.asset
+      const fileIssue = selected.kind === 'file' && error instanceof ApiError && !attempt.asset
         && Object.hasOwn(fileIssues, error.code) ? fileIssues[error.code] : undefined
       if (fileIssue) {
-        setFile(undefined)
+        setSource(undefined)
         retry.current = null
         setIssue(fileIssue)
         return
       }
+      if (selected.kind === 'recording' && error instanceof ApiError
+        && ['recording_not_found', 'asset_not_found'].includes(error.code)) {
+        clearResult()
+        setSource(undefined)
+        setIssue('录像或暂存素材已不可用，请重新选择录像。')
+        return
+      }
       if (error instanceof ApiError && [401, 403, 404, 409, 413, 415, 422].includes(error.status)) retry.current = null
       const readTimedOut = error instanceof DOMException && error.name === 'TimeoutError'
+      if (selected.kind === 'recording' && !attempt.asset && readTimedOut) {
+        setIssue('准备录像超时。可以手动重试。')
+        return
+      }
       setIssue(retry.current?.location
         ? (readTimedOut ? '查询任务状态超时。' : '未能读取最新任务状态。')
         : message(error, !demo))
@@ -314,8 +366,31 @@ export function TaskForm({ api, type, demo = true, onJob, onTrace, allowed, canT
         {file && <div className="file-tools">
           <small>{supportedFormats} / 最大 {uploadLimit}</small>
           <button type="button" className="text-button" disabled={locked}
-            onClick={() => { setFile(undefined); clearResult() }}>移除文件</button>
+            onClick={() => { setSource(undefined); clearResult() }}>移除文件</button>
         </div>}
+        {!demo && !read && <>
+          <button type="button" className="text-button demo-select" disabled={locked}
+            onClick={() => void loadRecordings()}>
+            {loadingCatalog ? '正在读取录像目录…' : '选择服务端录像'}
+          </button>
+          {catalogIssue && <Notice error>{catalogIssue}</Notice>}
+          {recordings?.length === 0 && <p className="muted" role="status">当前没有已授权的录像。</p>}
+          {recordings && recordings.length > 0 && <div className="recording-select">
+            <label htmlFor="server-recording">服务端录像</label>
+            <select id="server-recording" disabled={locked} value={source?.kind === 'recording' ? source.recording.recording_id : ''}
+              onChange={(event) => {
+                const recording = recordings.find((item) => item.recording_id === event.target.value)
+                if (recording) setSource({ kind: 'recording', recording })
+                else setSource(undefined)
+                clearResult()
+              }}>
+              <option value="" disabled>请选择机位与时段</option>
+              {recordings.map((item) => <option key={item.recording_id} value={item.recording_id}>
+                {item.camera_id} · {formatDate(item.starts_at)} 至 {formatDate(item.ends_at)}
+              </option>)}
+            </select>
+          </div>}
+        </>}
         {demo && !file && <button type="button" className="text-button demo-select" disabled={locked} onClick={() => void useDemo()}>
           {loadingDemo ? '载入中…' : '使用演示录像'} <ArrowRight size={16} />
         </button>}
@@ -332,7 +407,7 @@ export function TaskForm({ api, type, demo = true, onJob, onTrace, allowed, canT
         {issue && !statusInterrupted && <Notice error>{issue}</Notice>}
         <div className="actions">
           <button className={'button ' + (!read && job?.status === 'succeeded' ? 'secondary' : 'primary')}
-            type="submit" disabled={!file || locked}>
+            type="submit" disabled={!source || locked}>
             {busy ? <LoaderCircle size={17} className="spin" /> : read && <ScanLine size={17} />}
             {waitingLabel ?? (statusInterrupted ? '继续查询' : issue && retry.current ? '重试请求' : submitLabel)}
           </button>
