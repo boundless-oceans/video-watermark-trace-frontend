@@ -10,10 +10,16 @@ import {
 import { fetchDemoVideo } from './demo-video'
 import { demoTraceId, setDemoScenario, type JobEntry, type Scenario } from './mock'
 
-const dateFormat = new Intl.DateTimeFormat('zh-CN', {
+const dateOptions: Intl.DateTimeFormatOptions = {
   year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false,
-})
+}
+const dateFormat = new Intl.DateTimeFormat('zh-CN', dateOptions)
+const recordingDateFormat = new Intl.DateTimeFormat('zh-CN', { ...dateOptions, second: '2-digit' })
 export const formatDate = (value: string | number) => dateFormat.format(new Date(value))
+
+function formatRecordingPeriod({ starts_at, ends_at }: Recording) {
+  return recordingDateFormat.format(new Date(starts_at)) + ' 至 ' + recordingDateFormat.format(new Date(ends_at))
+}
 export const jobLabels = { embed: '加水印导出', extract: '样本提取' }
 const jobStates = { queued: '排队中', running: '处理中', succeeded: '已完成', failed: '处理失败' }
 const decodeLabels = { candidate_found: '发现候选编号', not_detected: '未检出水印', inconclusive: '无法确认' }
@@ -386,7 +392,7 @@ export function TaskForm({ api, type, demo = true, onJob, onTrace, allowed, canT
               }}>
               <option value="" disabled>请选择机位与时段</option>
               {recordings.map((item) => <option key={item.recording_id} value={item.recording_id}>
-                {item.camera_id} · {formatDate(item.starts_at)} 至 {formatDate(item.ends_at)}
+                {item.camera_id} · {formatRecordingPeriod(item)}
               </option>)}
             </select>
           </div>}
@@ -486,6 +492,10 @@ export function TraceLookup({ api, initial, allowed, demo = true }: {
         <div><dt>申请时权限</dt><dd className="mono">{record.requested_by.permissions_at_request.join('、') || '无'}</dd></div>
         <div><dt>编号签发时间</dt><dd>{formatDate(record.issued_at)}</dd></div>
         <div><dt>成品就绪时间</dt><dd>{formatDate(record.artifact_ready_at)}</dd></div>
+        {record.recording_source && <>
+          <div><dt>来源机位</dt><dd>{record.recording_source.camera_id}</dd></div>
+          <div><dt>录像时段</dt><dd>{formatRecordingPeriod(record.recording_source)}</dd></div>
+        </>}
       </dl>
       <Notice>查档显示该副本的生成记录。实际写盘或外发时间需结合终端审计核对。</Notice>
     </section>}
