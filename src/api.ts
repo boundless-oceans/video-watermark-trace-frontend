@@ -20,6 +20,13 @@ export type JobInput =
   | { type: 'embed'; asset_id: string; visible_watermark?: boolean }
   | { type: 'extract'; asset_id: string; visible_watermark?: never }
 export type JobStatus = 'queued' | 'running' | 'succeeded' | 'failed'
+export type PlaybackState = {
+  session_id: string
+  recording_id: string
+  expires_at: string
+  status: JobStatus
+  error_code: string | null
+}
 export type AcceptedJob = { job_id: string; status: JobStatus }
 export type JobError = { code: string; message: string }
 type ApiErrorResponse = { error: JobError }
@@ -83,6 +90,20 @@ export function createApi(request: Fetcher) {
         method: 'POST',
         signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
       })
+    },
+    listPlaybackRecordings: (signal?: AbortSignal) => json<RecordingCatalog>(prefix + '/playback-recordings', { signal }),
+    startPlayback(recordingId: string, signal?: AbortSignal) {
+      return json<PlaybackState>(prefix + '/recordings/' + encodeURIComponent(recordingId) + '/playback-sessions', {
+        method: 'POST',
+        signal,
+      })
+    },
+    getPlaybackState(sessionId: string, signal?: AbortSignal) {
+      return json<PlaybackState>(prefix + '/playback-sessions/' + encodeURIComponent(sessionId), { signal })
+    },
+    async getPlaybackMedia(sessionId: string, signal?: AbortSignal) {
+      const response = await send(prefix + '/playback-sessions/' + encodeURIComponent(sessionId) + '/media', { signal })
+      return response.blob()
     },
     upload(file: File, purpose: Purpose, signal?: AbortSignal) {
       const form = new FormData()
