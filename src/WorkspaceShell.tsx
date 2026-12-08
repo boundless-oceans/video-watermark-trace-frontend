@@ -1,9 +1,10 @@
 import type { ReactNode } from 'react'
-import { ArrowDownToLine, Film, Fingerprint, House, ScanLine, Settings } from 'lucide-react'
+import { ArrowDownToLine, Film, Fingerprint, House, ScanLine, Settings, Video } from 'lucide-react'
 
 export const navigation = {
   overview: { label: '工作台', icon: House },
   embed: { label: '录像导出', icon: ArrowDownToLine },
+  playback: { label: '历史录像调阅', icon: Video },
   extract: { label: '样本提取', icon: ScanLine },
   trace: { label: '溯源查档', icon: Fingerprint },
   connect: { label: '连接设置', icon: Settings },

@@ -17,7 +17,7 @@ const dateFormat = new Intl.DateTimeFormat('zh-CN', dateOptions)
 const recordingDateFormat = new Intl.DateTimeFormat('zh-CN', { ...dateOptions, second: '2-digit' })
 export const formatDate = (value: string | number) => dateFormat.format(new Date(value))
 
-function formatRecordingPeriod({ starts_at, ends_at }: Recording) {
+export function formatRecordingPeriod({ starts_at, ends_at }: Recording) {
   return recordingDateFormat.format(new Date(starts_at)) + ' 至 ' + recordingDateFormat.format(new Date(ends_at))
 }
 export const jobLabels = { embed: '加水印导出', extract: '样本提取' }
