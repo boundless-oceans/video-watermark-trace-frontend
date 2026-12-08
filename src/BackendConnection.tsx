@@ -183,7 +183,7 @@ function Investigation({ api, permissions, view, onOpenTrace }: {
     {canTrace && <section aria-labelledby="real-trace-title" hidden={view !== 'trace'}>
       <div className="page-heading">
         <h1 id="real-trace-title">溯源查档</h1>
-        <p>输入溯源编号，查询对应的分发登记。</p>
+        <p>输入溯源编号，查询导出或调阅登记。</p>
       </div>
       <TraceLookup key={traceTarget.sequence} api={api} initial={traceTarget.id} demo={false} allowed />
     </section>}

@@ -441,6 +441,7 @@ export function TraceLookup({ api, initial, allowed, demo = true }: {
 }) {
   const [value, setValue] = useState(initial)
   const [record, setRecord] = useState<TraceRecord>()
+  const isPlayback = record !== undefined && 'record_type' in record
   const [issue, setIssue] = useState('')
   const [loading, setLoading] = useState(false)
   const request = useRef<AbortController | null>(null)
@@ -484,20 +485,32 @@ export function TraceLookup({ api, initial, allowed, demo = true }: {
     {!allowed && <Notice error>当前账号没有溯源查档权限。</Notice>}
     {issue && <Notice error>{issue}</Notice>}
     {record && <section className="record" aria-live="polite">
-      <div className="row"><Check className="success-icon" size={22} /><h3>{demo ? '已找到模拟登记记录' : '已找到登记记录'}</h3></div>
+      <div className="row"><Check className="success-icon" size={22} />
+        <h3>{isPlayback ? '已找到调阅登记记录' : demo ? '已找到模拟登记记录' : '已找到登记记录'}</h3>
+      </div>
       <dl className="record-grid">
         <div><dt>溯源编号</dt><dd className="mono">{record.trace_id}</dd></div>
-        <div><dt>素材编号</dt><dd className="mono">{record.asset_id}</dd></div>
-        <div><dt>申请账号</dt><dd>{record.requested_by.account_id}</dd></div>
-        <div><dt>申请时权限</dt><dd className="mono">{record.requested_by.permissions_at_request.join('、') || '无'}</dd></div>
+        {isPlayback ? <>
+          <div><dt>调阅会话编号</dt><dd className="mono">{record.session_id}</dd></div>
+          <div><dt>申请调阅账号</dt><dd>{record.account_id}</dd></div>
+          <div><dt>会话创建时间</dt><dd>{formatDate(record.session_created_at)}</dd></div>
+        </> : <>
+          <div><dt>素材编号</dt><dd className="mono">{record.asset_id}</dd></div>
+          <div><dt>申请账号</dt><dd>{record.requested_by.account_id}</dd></div>
+          <div><dt>申请时权限</dt><dd className="mono">{record.requested_by.permissions_at_request.join('、') || '无'}</dd></div>
+        </>}
         <div><dt>编号签发时间</dt><dd>{formatDate(record.issued_at)}</dd></div>
-        <div><dt>成品就绪时间</dt><dd>{formatDate(record.artifact_ready_at)}</dd></div>
+        {isPlayback
+          ? <div><dt>播放副本就绪时间</dt><dd>{formatDate(record.playback_ready_at)}</dd></div>
+          : <div><dt>成品就绪时间</dt><dd>{formatDate(record.artifact_ready_at)}</dd></div>}
         {record.recording_source && <>
           <div><dt>来源机位</dt><dd>{record.recording_source.camera_id}</dd></div>
           <div><dt>录像时段</dt><dd>{formatRecordingPeriod(record.recording_source)}</dd></div>
         </>}
       </dl>
-      <Notice>查档显示该副本的生成记录。实际写盘或外发时间需结合终端审计核对。</Notice>
+      <Notice>{isPlayback
+        ? '查档显示调阅申请与播放副本的生成记录。实际媒体访问时间需结合审计核对。'
+        : '查档显示该副本的生成记录。实际写盘或外发时间需结合终端审计核对。'}</Notice>
     </section>}
   </section>
 }

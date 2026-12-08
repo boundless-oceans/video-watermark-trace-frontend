@@ -42,7 +42,7 @@ export type Job = { job_id: string; progress: number | null } & (
   | { type: 'embed'; status: 'succeeded'; result: EmbedResult; error: null }
   | { type: 'extract'; status: 'succeeded'; result: ExtractResult; error: null }
 )
-export type TraceRecord = {
+type ExportTraceRecord = {
   trace_id: string
   asset_id: string
   issued_at: string
@@ -50,6 +50,17 @@ export type TraceRecord = {
   requested_by: { account_id: string; permissions_at_request: Permission[] }
   recording_source?: Recording
 }
+type PlaybackTraceRecord = {
+  record_type: 'playback'
+  trace_id: string
+  session_id: string
+  account_id: string
+  session_created_at: string
+  issued_at: string
+  playback_ready_at: string
+  recording_source: Recording
+}
+export type TraceRecord = ExportTraceRecord | PlaybackTraceRecord
 export type Fetcher = (url: string, init?: RequestInit) => Promise<Response>
 export type ApiClient = ReturnType<typeof createApi>
 
