@@ -20,6 +20,13 @@ export type JobInput =
   | { type: 'embed'; asset_id: string; visible_watermark?: boolean }
   | { type: 'extract'; asset_id: string; visible_watermark?: never }
 export type JobStatus = 'queued' | 'running' | 'succeeded' | 'failed'
+export type PlaybackState = {
+  session_id: string
+  recording_id: string
+  expires_at: string
+  status: JobStatus
+  error_code: string | null
+}
 export type AcceptedJob = { job_id: string; status: JobStatus }
 export type JobError = { code: string; message: string }
 type ApiErrorResponse = { error: JobError }
@@ -35,7 +42,7 @@ export type Job = { job_id: string; progress: number | null } & (
   | { type: 'embed'; status: 'succeeded'; result: EmbedResult; error: null }
   | { type: 'extract'; status: 'succeeded'; result: ExtractResult; error: null }
 )
-export type TraceRecord = {
+type ExportTraceRecord = {
   trace_id: string
   asset_id: string
   issued_at: string
@@ -43,6 +50,17 @@ export type TraceRecord = {
   requested_by: { account_id: string; permissions_at_request: Permission[] }
   recording_source?: Recording
 }
+type PlaybackTraceRecord = {
+  record_type: 'playback'
+  trace_id: string
+  session_id: string
+  account_id: string
+  session_created_at: string
+  issued_at: string
+  playback_ready_at: string
+  recording_source: Recording
+}
+export type TraceRecord = ExportTraceRecord | PlaybackTraceRecord
 export type Fetcher = (url: string, init?: RequestInit) => Promise<Response>
 export type ApiClient = ReturnType<typeof createApi>
 
@@ -83,6 +101,20 @@ export function createApi(request: Fetcher) {
         method: 'POST',
         signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
       })
+    },
+    listPlaybackRecordings: (signal?: AbortSignal) => json<RecordingCatalog>(prefix + '/playback-recordings', { signal }),
+    startPlayback(recordingId: string, signal?: AbortSignal) {
+      return json<PlaybackState>(prefix + '/recordings/' + encodeURIComponent(recordingId) + '/playback-sessions', {
+        method: 'POST',
+        signal,
+      })
+    },
+    getPlaybackState(sessionId: string, signal?: AbortSignal) {
+      return json<PlaybackState>(prefix + '/playback-sessions/' + encodeURIComponent(sessionId), { signal })
+    },
+    async getPlaybackMedia(sessionId: string, signal?: AbortSignal) {
+      const response = await send(prefix + '/playback-sessions/' + encodeURIComponent(sessionId) + '/media', { signal })
+      return response.blob()
     },
     upload(file: File, purpose: Purpose, signal?: AbortSignal) {
       const form = new FormData()
