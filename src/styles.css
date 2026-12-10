@@ -79,7 +79,7 @@ main { max-width: 1120px; margin: 0 auto; padding: 26px 30px 20px; }
 .stats div { display: flex; align-items: baseline; gap: 6px; }
 .stats dt { color: var(--muted); }
 .stats dd { margin: 0; font-weight: 650; font-variant-numeric: tabular-nums; }
-select, .search-row input {
+select, .search-row input, .package-input {
   padding: 8px 11px; border: 1px solid #c4d1ce; border-radius: 6px; background: #fff;
   color: inherit; font-size: 13px; min-height: 37px;
 }
