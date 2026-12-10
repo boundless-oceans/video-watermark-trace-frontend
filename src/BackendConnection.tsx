@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { UserRound } from 'lucide-react'
 import { ApiError, createHttpApi, type Account, type ApiClient, type Permission } from './api'
+import { ExportPackagePlayback } from './ExportPackagePlayback'
 import { RecordingPlayback } from './RecordingPlayback'
 import { Notice, TaskForm, TraceLookup } from './views'
 import { WorkspaceShell, type WorkspaceView } from './WorkspaceShell'
@@ -22,7 +23,7 @@ function availableViews(account?: Account): WorkspaceView[] {
   if (!account) return []
   const views = permissions.filter((permission) => account.permissions.includes(permission))
     .map((permission) => permissionViews[permission])
-  return [...views, 'playback']
+  return [...views, 'playback', 'package']
 }
 
 function accountVerificationMessage(error: unknown) {
@@ -157,6 +158,7 @@ export function BackendConnection({ modeSelector }: { modeSelector: ReactNode })
     {connection && <Investigation api={connection.api} permissions={connection.account.permissions}
       view={view} onOpenTrace={() => navigate('trace')} />}
     {connection && view === 'playback' && <RecordingPlayback api={connection.api} />}
+    {connection && view === 'package' && <ExportPackagePlayback api={connection.api} />}
   </main>
   </WorkspaceShell>
 }
