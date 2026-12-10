@@ -27,6 +27,7 @@ export type PlaybackState = {
   status: JobStatus
   error_code: string | null
 }
+export type PackageViewStatus = { expires_at: string }
 export type AcceptedJob = { job_id: string; status: JobStatus }
 export type JobError = { code: string; message: string }
 type ApiErrorResponse = { error: JobError }
@@ -73,6 +74,7 @@ export class ApiError extends Error {
 
 export function createApi(request: Fetcher) {
   const prefix = '/api/v1'
+  const packagePath = (id: string) => prefix + '/export-packages/' + encodeURIComponent(id)
 
   async function send(url: string, init?: RequestInit) {
     const response = await request(url, init)
@@ -114,6 +116,18 @@ export function createApi(request: Fetcher) {
     },
     async getPlaybackMedia(sessionId: string, signal?: AbortSignal) {
       const response = await send(prefix + '/playback-sessions/' + encodeURIComponent(sessionId) + '/media', { signal })
+      return response.blob()
+    },
+    getPackageViewStatus(packageId: string, signal?: AbortSignal) {
+      return json<PackageViewStatus>(packagePath(packageId) + '/view-status', { signal })
+    },
+    async readPackageMedia(packageId: string, password: string, signal?: AbortSignal) {
+      const response = await send(packagePath(packageId) + '/media', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password }),
+        signal,
+      })
       return response.blob()
     },
     upload(file: File, purpose: Purpose, signal?: AbortSignal) {
