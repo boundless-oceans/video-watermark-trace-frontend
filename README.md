@@ -70,6 +70,8 @@ API 和 Worker 使用同一个后端配置和数据目录。已有服务占用�
 2. 输入发放人提供的包编号和封包密码，再点「打开外发包」。密码提交后清空。浏览器会先读取完整 MP4，演示建议用 50 MiB 以内的短片。
 3. 要演示撤权，由发放人对该包运行 `package_cli revoke`。页面约每 5 秒复查资格，发现撤权时停止播放。包到期时，页面也会停止播放。
 
+设置 `VWT_PACKAGE_SERVER_KEY` 后，可先运行 `node scripts/start-local-demo.mjs --check`，检查密钥格式以及 API 使用的 Python 能否加载封包依赖。检查只报告结果，不输出密钥。
+
 ## 配置自己的演示视频
 
 把测试 MP4 放在 `public/videos/`，然后编辑 `public/config.yml`。路径相对于 `public/`，用正斜杠分隔。

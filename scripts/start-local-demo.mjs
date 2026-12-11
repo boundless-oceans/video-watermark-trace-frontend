@@ -87,6 +87,25 @@ function readAuthMode(python, env) {
   return mode
 }
 
+function checkOnlinePackage(python, env) {
+  runPython('在线外发包', python, env, [
+    'try:',
+    '    from vwt_api.config import require_package_server_key',
+    'except ImportError:',
+    '    raise SystemExit("当前后端不支持在线外发包。") from None',
+    'from vwt_api.errors import ApiError',
+    'try:',
+    '    require_package_server_key()',
+    'except ApiError:',
+    '    raise SystemExit("VWT_PACKAGE_SERVER_KEY 必须是 64 位十六进制字符。") from None',
+    'try:',
+    '    import vwt_api.export_package',
+    'except ImportError:',
+    '    raise SystemExit("API 使用的 Python 无法加载封包依赖，请检查 cryptography>=44。") from None',
+  ].join('\n'))
+  console.log('在线外发包检查通过。')
+}
+
 function checkWorker(workerPython, workerEnv) {
   runPython('Worker', workerPython, workerEnv, [
     'from shutil import which',
@@ -133,6 +152,7 @@ async function startDemo() {
   if (env.VWT_DEMO_WORKER_PYTHONPATH) workerEnv.PYTHONPATH = env.VWT_DEMO_WORKER_PYTHONPATH
   if (values.check) {
     console.log('API 检查通过。认证模式 ' + authMode)
+    if (env.VWT_PACKAGE_SERVER_KEY !== undefined) checkOnlinePackage(python, env)
     checkWorker(workerPython, workerEnv)
     console.log('Vite 可加载，本机 8000 和 5173 端口可用。')
     return
