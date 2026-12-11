@@ -64,7 +64,7 @@ API 和 Worker 使用同一个后端配置和数据目录。已有服务占用�
 
 ## 在线外发包演示
 
-使用包含外发包播放接口的后端和 `local` 认证模式。运行 API 和封包命令的 Python 环境都需要 `cryptography>=44`。先按后端 README 的「受控外发包本机原型」配置 `VWT_PACKAGE_SERVER_KEY`，供 API 和封包命令使用。发放人用 `package_cli` 登记已核验的导出成品、绑定接收账号，再用 `seal-online` 生成在线包。在网页导出时，可凭页面上的任务编号，用导出账号查询 `GET /api/v1/jobs/{job_id}`，从成功响应的 `result.artifact_id` 取得成品编号。
+使用包含外发包播放接口的后端和 `local` 认证模式。运行 API 和封包命令的 Python 环境都需要 `cryptography>=44`。先按后端 README 的「受控外发包本机原型」配置 `VWT_PACKAGE_SERVER_KEY`，供 API 和封包命令使用。导出成功后，从网页结果中复制「成品编号」。发放人将该编号交给 `package_cli register` 登记，绑定接收账号，再用 `seal-online` 生成在线包。
 
 1. 用绑定的接收账号验证个人凭证，进入「在线外发包」。
 2. 输入发放人提供的包编号和封包密码，再点「打开外发包」。密码提交后清空。浏览器会先读取完整 MP4，演示建议用 50 MiB 以内的短片。

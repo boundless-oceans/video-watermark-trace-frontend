@@ -63,10 +63,10 @@ export function JobResult({ api, job, demo = true, onTrace, canTrace }: {
 
   useEffect(() => () => downloadRequest.current?.abort(), [])
 
-  async function copyTrace(id: string) {
+  async function copyNumber(id: string, label: string) {
     try {
       await navigator.clipboard.writeText(id)
-      setCopyMessage('已复制编号')
+      setCopyMessage('已复制' + label)
     } catch {
       setCopyMessage('复制失败，请手动选择并复制编号。')
     }
@@ -111,8 +111,13 @@ export function JobResult({ api, job, demo = true, onTrace, canTrace }: {
         <div><dt>{demo ? '模拟溯源编号' : '溯源编号'}</dt><dd className="trace-value">
           <span className="mono">{result.trace_id}</span>
           <button className="icon-button" type="button" aria-label="复制编号" title="复制编号"
-            onClick={() => void copyTrace(result.trace_id)}><Copy size={16} aria-hidden="true" /></button>
+            onClick={() => void copyNumber(result.trace_id, '编号')}><Copy size={16} aria-hidden="true" /></button>
         </dd></div>
+        {!demo && <div><dt>成品编号</dt><dd className="trace-value">
+          <span className="mono">{result.artifact_id}</span>
+          <button className="icon-button" type="button" aria-label="复制成品编号" title="复制成品编号"
+            onClick={() => void copyNumber(result.artifact_id, '成品编号')}><Copy size={16} aria-hidden="true" /></button>
+        </dd></div>}
         <div><dt>成品到期时间</dt><dd>{formatDate(result.artifact_expires_at)}</dd></div>
       </dl>
       <p className={copyMessage ? 'muted' : 'sr-only'} role="status">{copyMessage}</p>
