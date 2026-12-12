@@ -1,6 +1,6 @@
 import {
   createApi, hasSupportedVideoExtension, maxUploadBytes, type Account, type Asset,
-  type EmbedResult, type Fetcher, type Job, type JobInput, type Permission, type TraceRecord,
+  type EmbedResult, type Fetcher, type Job, type JobInput, type Permission, type TerminalEventPage, type TraceRecord,
 } from './api'
 import { fetchDemoVideo } from './demo-video'
 
@@ -23,6 +23,7 @@ const mockAccounts = new Map<string, Account>([
   [demoTokens.investigator, { account_id: 'dev-investigator', permissions: ['watermark:extract', 'trace:read'] }],
 ])
 export const demoTraceId = 'trace_demo_7f2b96'
+export const demoNoWriteTraceId = 'trace_demo_no_write'
 const now = Date.now()
 const ttl = 24 * 60 * 60 * 1000
 const timestamp = (time: number) => new Date(time).toISOString()
@@ -32,6 +33,30 @@ const demoEmbed: EmbedResult = {
   artifact_id: 'artifact_demo',
   artifact_expires_at: timestamp(now + ttl),
   trace_id: demoTraceId,
+}
+
+export const demoDownloadAt = timestamp(now - 7 * 60_000)
+const demoTerminal = {
+  artifact_id: demoEmbed.artifact_id,
+  trace_id: demoEmbed.trace_id,
+  actor_account_id: account.account_id,
+  terminal_id: 'd1100000000000000000000000000001',
+  device_label: '演示 U 盘 01',
+  source: 'simulation',
+} as const
+
+export const demoTerminalEvents: TerminalEventPage = {
+  items: [
+    { ...demoTerminal, event_id: 'c2833194-7394-478f-a51d-465717cca503', outcome: 'succeeded', readback: 'matched',
+      occurred_at: timestamp(now - 5 * 60_000), received_at: timestamp(now - 5 * 60_000 + 1000) },
+    { ...demoTerminal, event_id: 'cb1dd4f3-18c3-4234-9189-5543da4fe614', outcome: 'failed', readback: 'not_checked',
+      failure_code: 'write_failed', occurred_at: timestamp(now - 6 * 60_000),
+      received_at: timestamp(now - 6 * 60_000 + 1000) },
+    { ...demoTerminal, event_id: '29d72b44-96a4-4a1b-84d5-0dfa4de06f21', outcome: 'blocked', readback: 'not_checked',
+      failure_code: 'policy_denied', occurred_at: timestamp(now - 6 * 60_000 - 30_000),
+      received_at: timestamp(now - 6 * 60_000 - 29_000) },
+  ],
+  next_cursor: null,
 }
 
 export const demoEntries: JobEntry[] = [
@@ -63,6 +88,8 @@ function registerTrace(result: EmbedResult, asset_id: string, start: number, rea
   })
 }
 registerTrace(demoEmbed, 'asset_demo_source', now - 9 * 60_000, now - 8 * 60_000, account)
+registerTrace({ ...demoEmbed, trace_id: demoNoWriteTraceId, artifact_id: 'artifact_demo_no_write' },
+  'asset_demo_no_write', now - 4 * 60_000, now - 3 * 60_000, account)
 
 function resolveJob(job: NonNullable<ReturnType<typeof jobs.get>>): Job {
   if (job.value.status === 'succeeded' || job.value.status === 'failed') return job.value

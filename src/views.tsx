@@ -5,20 +5,21 @@ import {
 } from 'lucide-react'
 import {
   ApiError, hasSupportedVideoExtension, maxUploadBytes, supportedVideoExtensions,
-  type ApiClient, type Asset, type Job, type JobInput, type JobType, type Recording, type TraceRecord,
+  type ApiClient, type Asset, type Job, type JobInput, type JobType, type Recording,
+  type TerminalEvent, type TerminalEventPage, type TraceRecord,
 } from './api'
 import { fetchDemoVideo } from './demo-video'
-import { demoTraceId, setDemoScenario, type JobEntry, type Scenario } from './mock'
+import { demoDownloadAt, demoNoWriteTraceId, demoTerminalEvents, demoTraceId, setDemoScenario, type JobEntry, type Scenario } from './mock'
 
 const dateOptions: Intl.DateTimeFormatOptions = {
   year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false,
 }
 const dateFormat = new Intl.DateTimeFormat('zh-CN', dateOptions)
-const recordingDateFormat = new Intl.DateTimeFormat('zh-CN', { ...dateOptions, second: '2-digit' })
+const dateTimeWithSeconds = new Intl.DateTimeFormat('zh-CN', { ...dateOptions, second: '2-digit' })
 export const formatDate = (value: string | number) => dateFormat.format(new Date(value))
 
 export function formatRecordingPeriod({ starts_at, ends_at }: Recording) {
-  return recordingDateFormat.format(new Date(starts_at)) + ' 至 ' + recordingDateFormat.format(new Date(ends_at))
+  return dateTimeWithSeconds.format(new Date(starts_at)) + ' 至 ' + dateTimeWithSeconds.format(new Date(ends_at))
 }
 export const jobLabels = { embed: '加水印导出', extract: '样本提取' }
 const jobStates = { queued: '排队中', running: '处理中', succeeded: '已完成', failed: '处理失败' }
@@ -438,6 +439,90 @@ export function TaskForm({ api, type, demo = true, onJob, onTrace, allowed, canT
   </div>
 }
 
+const terminalOutcomeLabels: Record<TerminalEvent['outcome'], string> = {
+  succeeded: '写入成功', failed: '写入失败', blocked: '策略阻止',
+}
+const terminalReadbackLabels: Record<TerminalEvent['readback'], string> = {
+  not_checked: '未校验', matched: '与原成品一致', mismatched: '与原成品不一致', read_failed: '回读失败',
+}
+const terminalFailureLabels: Record<NonNullable<TerminalEvent['failure_code']>, string> = {
+  device_unavailable: '设备不可用',
+  target_exists: '目标文件已存在',
+  create_failed: '无法创建目标文件',
+  write_failed: '无法写入目标文件',
+  flush_failed: '无法将数据刷入磁盘',
+  close_failed: '无法关闭目标文件',
+  io_error: '设备读写异常',
+  policy_denied: '终端策略禁止写入',
+}
+
+function TerminalEventList({ items }: { items: TerminalEvent[] }) {
+  if (!items.length) return <p className="muted">暂无终端写盘记录。</p>
+  return items.map((event) => <dl className="record-grid" key={event.terminal_id + ':' + event.event_id}>
+    <div><dt>写入结果</dt><dd><span className={'status ' + (event.outcome === 'blocked' ? 'failed' : event.outcome)}>
+      {terminalOutcomeLabels[event.outcome]}
+    </span></dd></div>
+    <div><dt>来源</dt><dd>{event.source === 'simulation' ? '模拟' : '登记终端'}</dd></div>
+    <div><dt>回读校验</dt><dd>{terminalReadbackLabels[event.readback]}</dd></div>
+    <div><dt>终端记录时间</dt><dd>{dateTimeWithSeconds.format(new Date(event.occurred_at))}</dd></div>
+    <div><dt>服务端接收时间</dt><dd>{dateTimeWithSeconds.format(new Date(event.received_at))}</dd></div>
+    <div><dt>操作账号</dt><dd className="mono">{event.actor_account_id}</dd></div>
+    <div><dt>终端编号</dt><dd className="mono">{event.terminal_id}</dd></div>
+    {event.device_label && <div><dt>设备代号</dt><dd>{event.device_label}</dd></div>}
+    {event.failure_code && <div><dt>原因</dt><dd>{terminalFailureLabels[event.failure_code]}</dd></div>}
+  </dl>)
+}
+
+function TerminalAudit({ api, traceId }: { api: ApiClient; traceId: string }) {
+  const [query, setQuery] = useState<{ cursor: string | null }>({ cursor: null })
+  const [page, setPage] = useState<TerminalEventPage>()
+  const [issue, setIssue] = useState<{ text: string; retry: boolean }>()
+  const [loading, setLoading] = useState(true)
+
+  useEffect(() => {
+    const controller = new AbortController()
+    const { cursor } = query
+    void api.listTerminalEvents(traceId, cursor, controller.signal).then((next) => {
+      if (controller.signal.aborted) return
+      setPage((previous) => cursor !== null && previous
+        ? { ...next, items: [...previous.items, ...next.items] }
+        : next)
+    }).catch((error: unknown) => {
+      if (controller.signal.aborted) return
+      if (error instanceof ApiError && error.status === 403) {
+        setPage(undefined)
+        setIssue({
+          text: error.code === 'local_account_required' ? '请使用个人调查账号查询写盘记录。' : '当前账号无权查询写盘记录。',
+          retry: false,
+        })
+      } else {
+        setIssue({ text: message(error, true), retry: true })
+      }
+    }).finally(() => {
+      if (!controller.signal.aborted) setLoading(false)
+    })
+    return () => controller.abort()
+  }, [api, traceId, query])
+
+  function load(cursor: string | null) {
+    setIssue(undefined)
+    setLoading(true)
+    setQuery({ cursor })
+  }
+
+  return <section className="terminal-audit" aria-labelledby="terminal-audit-title">
+    <h3 id="terminal-audit-title">终端写盘记录</h3>
+    {page && <TerminalEventList items={page.items} />}
+    {loading && <p className="muted" role="status">正在查询写盘记录…</p>}
+    {issue && <Notice error>{issue.text}</Notice>}
+    {!loading && issue?.retry && <button className="button secondary" type="button" onClick={() => load(null)}>
+      重新查询写盘记录
+    </button>}
+    {!loading && !issue && page?.next_cursor != null && <button className="button secondary" type="button"
+      onClick={() => load(page.next_cursor)}>加载更多写盘记录</button>}
+  </section>
+}
+
 export function TraceLookup({ api, initial, allowed, demo = true }: {
   api: ApiClient
   initial: string
@@ -447,11 +532,18 @@ export function TraceLookup({ api, initial, allowed, demo = true }: {
   const [value, setValue] = useState(initial)
   const [record, setRecord] = useState<TraceRecord>()
   const isPlayback = record !== undefined && 'record_type' in record
+  const demoAudit = demo && record?.trace_id === demoTraceId ? demoTerminalEvents : undefined
   const [issue, setIssue] = useState('')
   const [loading, setLoading] = useState(false)
   const request = useRef<AbortController | null>(null)
 
   useEffect(() => () => request.current?.abort(), [])
+
+  function fillNumber(id: string) {
+    setValue(id)
+    setIssue('')
+    setRecord(undefined)
+  }
 
   async function submit(event: FormEvent) {
     event.preventDefault()
@@ -479,13 +571,17 @@ export function TraceLookup({ api, initial, allowed, demo = true }: {
       <label htmlFor="trace-input">溯源编号</label>
       <div className="search-row">
         <input id="trace-input" value={value} disabled={loading || !allowed} placeholder="输入完整编号"
-          onChange={(event) => { setValue(event.target.value); setIssue(''); setRecord(undefined) }} />
+          onChange={(event) => fillNumber(event.target.value)} />
         <button className="button primary" type="submit" disabled={!value.trim() || loading || !allowed}>
           {loading ? <LoaderCircle className="spin" size={17} /> : <Search size={17} />} 查询
         </button>
       </div>
-      {demo && <button className="text-button demo-select" type="button" disabled={loading || !allowed}
-        onClick={() => { setValue(demoTraceId); setIssue(''); setRecord(undefined) }}>填入演示编号</button>}
+      {demo && <div className="actions">
+        <button className="text-button demo-select" type="button" disabled={loading || !allowed}
+          onClick={() => fillNumber(demoTraceId)}>填入演示编号</button>
+        <button className="text-button demo-select" type="button" disabled={loading || !allowed}
+          onClick={() => fillNumber(demoNoWriteTraceId)}>填入无写盘记录编号</button>
+      </div>}
     </form>
     {!allowed && <Notice error>当前账号没有溯源查档权限。</Notice>}
     {issue && <Notice error>{issue}</Notice>}
@@ -508,11 +604,19 @@ export function TraceLookup({ api, initial, allowed, demo = true }: {
         {isPlayback
           ? <div><dt>播放副本就绪时间</dt><dd>{formatDate(record.playback_ready_at)}</dd></div>
           : <div><dt>成品就绪时间</dt><dd>{formatDate(record.artifact_ready_at)}</dd></div>}
+        {demoAudit && <div><dt>服务端下载响应时间（模拟）</dt>
+          <dd>{dateTimeWithSeconds.format(new Date(demoDownloadAt))}</dd>
+        </div>}
         {record.recording_source && <>
           <div><dt>来源机位</dt><dd>{record.recording_source.camera_id}</dd></div>
           <div><dt>录像时段</dt><dd>{formatRecordingPeriod(record.recording_source)}</dd></div>
         </>}
       </dl>
+      {demo && !isPlayback && <section className="terminal-audit" aria-labelledby="demo-write-audit-title">
+        <h3 id="demo-write-audit-title">终端写盘记录（模拟）</h3>
+        <TerminalEventList items={demoAudit?.items ?? []} />
+      </section>}
+      {!demo && !isPlayback && allowed && <TerminalAudit key={record.trace_id} api={api} traceId={record.trace_id} />}
       <Notice>{isPlayback
         ? '查档显示调阅申请与播放副本的生成记录。实际媒体访问时间需结合审计核对。'
         : '查档显示该副本的生成记录。实际写盘或外发时间需结合终端审计核对。'}</Notice>

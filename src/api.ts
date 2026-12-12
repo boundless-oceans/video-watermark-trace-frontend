@@ -62,6 +62,22 @@ type PlaybackTraceRecord = {
   recording_source: Recording
 }
 export type TraceRecord = ExportTraceRecord | PlaybackTraceRecord
+export type TerminalEvent = {
+  event_id: string
+  artifact_id: string
+  trace_id: string
+  occurred_at: string
+  received_at: string
+  outcome: 'succeeded' | 'failed' | 'blocked'
+  source: 'terminal' | 'simulation'
+  terminal_id: string
+  actor_account_id: string
+  readback: 'not_checked' | 'matched' | 'mismatched' | 'read_failed'
+  device_label?: string
+  failure_code?: 'device_unavailable' | 'target_exists' | 'create_failed' | 'write_failed'
+    | 'flush_failed' | 'close_failed' | 'io_error' | 'policy_denied'
+}
+export type TerminalEventPage = { items: TerminalEvent[]; next_cursor: string | null }
 export type Fetcher = (url: string, init?: RequestInit) => Promise<Response>
 export type ApiClient = ReturnType<typeof createApi>
 
@@ -150,6 +166,10 @@ export function createApi(request: Fetcher) {
     },
     job: (location: string, signal?: AbortSignal) => json<Job>(location, { signal }),
     trace: (id: string, signal?: AbortSignal) => json<TraceRecord>(prefix + '/traces/' + encodeURIComponent(id), { signal }),
+    listTerminalEvents(id: string, cursor: string | null, signal?: AbortSignal) {
+      const query = cursor === null ? '' : '?' + new URLSearchParams({ cursor })
+      return json<TerminalEventPage>(prefix + '/traces/' + encodeURIComponent(id) + '/terminal-events' + query, { signal })
+    },
     async artifact(id: string, signal?: AbortSignal) {
       const response = await send(prefix + '/artifacts/' + encodeURIComponent(id), { signal })
       const disposition = response.headers.get('Content-Disposition') ?? ''
