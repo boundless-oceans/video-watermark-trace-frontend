@@ -23,10 +23,21 @@ const mockAccounts = new Map<string, Account>([
   [demoTokens.investigator, { account_id: 'dev-investigator', permissions: ['watermark:extract', 'trace:read'] }],
 ])
 export const demoTraceId = 'trace_demo_7f2b96'
+export const demoNoWriteTraceId = 'trace_demo_no_write'
 const now = Date.now()
 const ttl = 24 * 60 * 60 * 1000
 const timestamp = (time: number) => new Date(time).toISOString()
 const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
+
+export const demoTraceActivity = {
+  downloadAt: timestamp(now - 7 * 60_000),
+  writes: [
+    { status: 'succeeded', at: timestamp(now - 5 * 60_000), accountId: 'demo-operator',
+      terminal: '演示终端 01', device: '演示 U 盘 01' },
+    { status: 'failed', at: timestamp(now - 6 * 60_000), accountId: 'demo-operator',
+      terminal: '演示终端 01', device: '演示 U 盘 01', detail: '写入期间设备断开。' },
+  ],
+} as const
 
 const demoEmbed: EmbedResult = {
   artifact_id: 'artifact_demo',
@@ -63,6 +74,8 @@ function registerTrace(result: EmbedResult, asset_id: string, start: number, rea
   })
 }
 registerTrace(demoEmbed, 'asset_demo_source', now - 9 * 60_000, now - 8 * 60_000, account)
+registerTrace({ ...demoEmbed, trace_id: demoNoWriteTraceId, artifact_id: 'artifact_demo_no_write' },
+  'asset_demo_no_write', now - 4 * 60_000, now - 3 * 60_000, account)
 
 function resolveJob(job: NonNullable<ReturnType<typeof jobs.get>>): Job {
   if (job.value.status === 'succeeded' || job.value.status === 'failed') return job.value

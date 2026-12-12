@@ -8,17 +8,17 @@ import {
   type ApiClient, type Asset, type Job, type JobInput, type JobType, type Recording, type TraceRecord,
 } from './api'
 import { fetchDemoVideo } from './demo-video'
-import { demoTraceId, setDemoScenario, type JobEntry, type Scenario } from './mock'
+import { demoNoWriteTraceId, demoTraceActivity, demoTraceId, setDemoScenario, type JobEntry, type Scenario } from './mock'
 
 const dateOptions: Intl.DateTimeFormatOptions = {
   year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false,
 }
 const dateFormat = new Intl.DateTimeFormat('zh-CN', dateOptions)
-const recordingDateFormat = new Intl.DateTimeFormat('zh-CN', { ...dateOptions, second: '2-digit' })
+const dateTimeWithSeconds = new Intl.DateTimeFormat('zh-CN', { ...dateOptions, second: '2-digit' })
 export const formatDate = (value: string | number) => dateFormat.format(new Date(value))
 
 export function formatRecordingPeriod({ starts_at, ends_at }: Recording) {
-  return recordingDateFormat.format(new Date(starts_at)) + ' 至 ' + recordingDateFormat.format(new Date(ends_at))
+  return dateTimeWithSeconds.format(new Date(starts_at)) + ' 至 ' + dateTimeWithSeconds.format(new Date(ends_at))
 }
 export const jobLabels = { embed: '加水印导出', extract: '样本提取' }
 const jobStates = { queued: '排队中', running: '处理中', succeeded: '已完成', failed: '处理失败' }
@@ -447,11 +447,18 @@ export function TraceLookup({ api, initial, allowed, demo = true }: {
   const [value, setValue] = useState(initial)
   const [record, setRecord] = useState<TraceRecord>()
   const isPlayback = record !== undefined && 'record_type' in record
+  const demoActivity = demo && record?.trace_id === demoTraceId ? demoTraceActivity : undefined
   const [issue, setIssue] = useState('')
   const [loading, setLoading] = useState(false)
   const request = useRef<AbortController | null>(null)
 
   useEffect(() => () => request.current?.abort(), [])
+
+  function fillNumber(id: string) {
+    setValue(id)
+    setIssue('')
+    setRecord(undefined)
+  }
 
   async function submit(event: FormEvent) {
     event.preventDefault()
@@ -479,13 +486,17 @@ export function TraceLookup({ api, initial, allowed, demo = true }: {
       <label htmlFor="trace-input">溯源编号</label>
       <div className="search-row">
         <input id="trace-input" value={value} disabled={loading || !allowed} placeholder="输入完整编号"
-          onChange={(event) => { setValue(event.target.value); setIssue(''); setRecord(undefined) }} />
+          onChange={(event) => fillNumber(event.target.value)} />
         <button className="button primary" type="submit" disabled={!value.trim() || loading || !allowed}>
           {loading ? <LoaderCircle className="spin" size={17} /> : <Search size={17} />} 查询
         </button>
       </div>
-      {demo && <button className="text-button demo-select" type="button" disabled={loading || !allowed}
-        onClick={() => { setValue(demoTraceId); setIssue(''); setRecord(undefined) }}>填入演示编号</button>}
+      {demo && <div className="actions">
+        <button className="text-button demo-select" type="button" disabled={loading || !allowed}
+          onClick={() => fillNumber(demoTraceId)}>填入演示编号</button>
+        <button className="text-button demo-select" type="button" disabled={loading || !allowed}
+          onClick={() => fillNumber(demoNoWriteTraceId)}>填入无写盘记录编号</button>
+      </div>}
     </form>
     {!allowed && <Notice error>当前账号没有溯源查档权限。</Notice>}
     {issue && <Notice error>{issue}</Notice>}
@@ -508,11 +519,27 @@ export function TraceLookup({ api, initial, allowed, demo = true }: {
         {isPlayback
           ? <div><dt>播放副本就绪时间</dt><dd>{formatDate(record.playback_ready_at)}</dd></div>
           : <div><dt>成品就绪时间</dt><dd>{formatDate(record.artifact_ready_at)}</dd></div>}
+        {demoActivity && <div><dt>服务端下载响应时间（模拟）</dt>
+          <dd>{dateTimeWithSeconds.format(new Date(demoActivity.downloadAt))}</dd>
+        </div>}
         {record.recording_source && <>
           <div><dt>来源机位</dt><dd>{record.recording_source.camera_id}</dd></div>
           <div><dt>录像时段</dt><dd>{formatRecordingPeriod(record.recording_source)}</dd></div>
         </>}
       </dl>
+      {demo && !isPlayback && <section className="demo-write-audit" aria-labelledby="demo-write-audit-title">
+        <h3 id="demo-write-audit-title">终端写盘记录（模拟）</h3>
+        {demoActivity ? demoActivity.writes.map((event) => <dl className="record-grid" key={event.at}>
+          <div><dt>写入结果</dt><dd><span className={'status ' + event.status}>
+            {event.status === 'succeeded' ? '写入成功' : '写入失败'}
+          </span></dd></div>
+          <div><dt>{event.status === 'succeeded' ? '终端确认写入时间' : '失败记录时间'}</dt>
+            <dd>{dateTimeWithSeconds.format(new Date(event.at))}</dd></div>
+          <div><dt>操作账号</dt><dd>{event.accountId}</dd></div>
+          <div><dt>终端与设备</dt><dd>{event.terminal} · {event.device}</dd></div>
+          {'detail' in event && <div><dt>失败原因</dt><dd>{event.detail}</dd></div>}
+        </dl>) : <p className="muted">暂无终端写盘记录。</p>}
+      </section>}
       <Notice>{isPlayback
         ? '查档显示调阅申请与播放副本的生成记录。实际媒体访问时间需结合审计核对。'
         : '查档显示该副本的生成记录。实际写盘或外发时间需结合终端审计核对。'}</Notice>

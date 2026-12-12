@@ -178,6 +178,7 @@ progress { flex: 1; min-width: 0; accent-color: var(--accent); }
 .search-row { display: flex; gap: 8px; }
 .search-row input { flex: 1; min-width: 0; }
 .record { border-top: 1px solid var(--border); }
+.demo-write-audit { display: grid; width: 100%; gap: 8px; }
 .trace-panel > .notice { margin: 0 20px 14px; }
 .lookup-panel .search-row { max-width: 620px; }
 .job-output .record-grid { grid-template-columns: minmax(0, 1fr); gap: 6px; }
