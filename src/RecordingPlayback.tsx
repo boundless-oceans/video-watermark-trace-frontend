@@ -3,6 +3,7 @@ import { ApiError, type ApiClient, type PlaybackState, type Recording } from './
 import { formatRecordingPeriod, Notice } from './views'
 
 const requestTimeout = (signal: AbortSignal, ms = 5000) => AbortSignal.any([signal, AbortSignal.timeout(ms)])
+const playbackCheckIntervalMs = 5000
 const playbackUnavailable = '调阅会话不可用，可能已到期或已撤销授权。'
 
 function playbackMessage(error: unknown) {
@@ -24,6 +25,7 @@ export function RecordingPlayback({ api }: { api: ApiClient }) {
   const [busy, setBusy] = useState(false)
   const [issue, setIssue] = useState('')
   const request = useRef<AbortController | null>(null)
+  const player = useRef<HTMLVideoElement | null>(null)
 
   useEffect(() => {
     const controller = new AbortController()
@@ -39,18 +41,52 @@ export function RecordingPlayback({ api }: { api: ApiClient }) {
   useEffect(() => () => request.current?.abort(), [])
   useEffect(() => {
     if (!mediaUrl) return
-    return () => URL.revokeObjectURL(mediaUrl)
+    const video = player.current
+    return () => {
+      video?.pause()
+      URL.revokeObjectURL(mediaUrl)
+    }
   }, [mediaUrl])
+  const sessionId = session?.session_id
   const expiry = session?.expires_at
   useEffect(() => {
-    if (!mediaUrl || !expiry) return
-    const timer = window.setTimeout(() => {
+    if (!mediaUrl || !sessionId || !expiry) return
+    const controller = new AbortController()
+    const { signal } = controller
+    let checkTimer: number | undefined
+
+    function stop(message = playbackUnavailable) {
+      controller.abort()
+      player.current?.pause()
       setMediaUrl('')
       setSession(undefined)
-      setIssue(playbackUnavailable)
-    }, Math.max(0, Date.parse(expiry) - Date.now()))
-    return () => window.clearTimeout(timer)
-  }, [mediaUrl, expiry])
+      setIssue(message)
+    }
+
+    async function checkAccess(id: string) {
+      try {
+        const current = await api.getPlaybackState(id, requestTimeout(signal))
+        if (signal.aborted) return
+        if (current.status !== 'succeeded' || !(Date.parse(current.expires_at) > Date.now())) {
+          stop()
+          return
+        }
+        checkTimer = window.setTimeout(() => void checkAccess(id), playbackCheckIntervalMs)
+      } catch (error) {
+        if (signal.aborted) return
+        const denied = error instanceof ApiError && [401, 403, 404].includes(error.status)
+        stop(denied ? playbackUnavailable : '无法确认调阅权限，已停止播放。请重新申请调阅。')
+      }
+    }
+
+    const expiryTimer = window.setTimeout(() => stop(), Math.max(0, Date.parse(expiry) - Date.now()))
+    checkTimer = window.setTimeout(() => void checkAccess(sessionId), playbackCheckIntervalMs)
+    return () => {
+      controller.abort()
+      window.clearTimeout(checkTimer)
+      window.clearTimeout(expiryTimer)
+    }
+  }, [api, mediaUrl, sessionId, expiry])
 
   function selectRecording(id: string) {
     setSelected(id)
@@ -155,7 +191,7 @@ export function RecordingPlayback({ api }: { api: ApiClient }) {
         <div className="panel-title"><h2>播放</h2></div>
         {busy && <p className="empty" role="status">{status}</p>}
         {issue && <Notice error>{issue}</Notice>}
-        {mediaUrl && <video className="recording-player" controls playsInline src={mediaUrl} aria-label="历史录像播放器"
+        {mediaUrl && <video ref={player} className="recording-player" controls playsInline src={mediaUrl} aria-label="历史录像播放器"
           onError={() => { setMediaUrl(''); setIssue('浏览器无法播放该副本，请重试。') }} />}
         {!busy && !issue && !mediaUrl && <p className="empty">选择录像并申请调阅后，播放副本会显示在这里。</p>}
       </section>
