@@ -1,6 +1,6 @@
 import {
   createApi, hasSupportedVideoExtension, maxUploadBytes, type Account, type Asset,
-  type EmbedResult, type Fetcher, type Job, type JobInput, type Permission, type TraceRecord,
+  type EmbedResult, type Fetcher, type Job, type JobInput, type Permission, type TerminalEventPage, type TraceRecord,
 } from './api'
 import { fetchDemoVideo } from './demo-video'
 
@@ -29,20 +29,34 @@ const ttl = 24 * 60 * 60 * 1000
 const timestamp = (time: number) => new Date(time).toISOString()
 const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
 
-export const demoTraceActivity = {
-  downloadAt: timestamp(now - 7 * 60_000),
-  writes: [
-    { status: 'succeeded', at: timestamp(now - 5 * 60_000), accountId: 'demo-operator',
-      terminal: '演示终端 01', device: '演示 U 盘 01' },
-    { status: 'failed', at: timestamp(now - 6 * 60_000), accountId: 'demo-operator',
-      terminal: '演示终端 01', device: '演示 U 盘 01', detail: '写入期间设备断开。' },
-  ],
-} as const
-
 const demoEmbed: EmbedResult = {
   artifact_id: 'artifact_demo',
   artifact_expires_at: timestamp(now + ttl),
   trace_id: demoTraceId,
+}
+
+export const demoDownloadAt = timestamp(now - 7 * 60_000)
+const demoTerminal = {
+  artifact_id: demoEmbed.artifact_id,
+  trace_id: demoEmbed.trace_id,
+  actor_account_id: account.account_id,
+  terminal_id: 'd1100000000000000000000000000001',
+  device_label: '演示 U 盘 01',
+  source: 'simulation',
+} as const
+
+export const demoTerminalEvents: TerminalEventPage = {
+  items: [
+    { ...demoTerminal, event_id: 'c2833194-7394-478f-a51d-465717cca503', outcome: 'succeeded', readback: 'matched',
+      occurred_at: timestamp(now - 5 * 60_000), received_at: timestamp(now - 5 * 60_000 + 1000) },
+    { ...demoTerminal, event_id: 'cb1dd4f3-18c3-4234-9189-5543da4fe614', outcome: 'failed', readback: 'not_checked',
+      failure_code: 'write_failed', occurred_at: timestamp(now - 6 * 60_000),
+      received_at: timestamp(now - 6 * 60_000 + 1000) },
+    { ...demoTerminal, event_id: '29d72b44-96a4-4a1b-84d5-0dfa4de06f21', outcome: 'blocked', readback: 'not_checked',
+      failure_code: 'policy_denied', occurred_at: timestamp(now - 6 * 60_000 - 30_000),
+      received_at: timestamp(now - 6 * 60_000 - 29_000) },
+  ],
+  next_cursor: null,
 }
 
 export const demoEntries: JobEntry[] = [

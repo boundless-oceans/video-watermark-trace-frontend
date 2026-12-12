@@ -62,6 +62,22 @@ type PlaybackTraceRecord = {
   recording_source: Recording
 }
 export type TraceRecord = ExportTraceRecord | PlaybackTraceRecord
+export type TerminalEvent = {
+  event_id: string
+  artifact_id: string
+  trace_id: string
+  occurred_at: string
+  received_at: string
+  outcome: 'succeeded' | 'failed' | 'blocked'
+  source: 'terminal' | 'simulation'
+  terminal_id: string
+  actor_account_id: string
+  readback: 'not_checked' | 'matched' | 'mismatched' | 'read_failed'
+  device_label?: string
+  failure_code?: 'device_unavailable' | 'target_exists' | 'create_failed' | 'write_failed'
+    | 'flush_failed' | 'close_failed' | 'io_error' | 'policy_denied'
+}
+export type TerminalEventPage = { items: TerminalEvent[]; next_cursor: string | null }
 export type Fetcher = (url: string, init?: RequestInit) => Promise<Response>
 export type ApiClient = ReturnType<typeof createApi>
 
