@@ -166,6 +166,10 @@ export function createApi(request: Fetcher) {
     },
     job: (location: string, signal?: AbortSignal) => json<Job>(location, { signal }),
     trace: (id: string, signal?: AbortSignal) => json<TraceRecord>(prefix + '/traces/' + encodeURIComponent(id), { signal }),
+    listTerminalEvents(id: string, cursor: string | null, signal?: AbortSignal) {
+      const query = cursor === null ? '' : '?' + new URLSearchParams({ cursor })
+      return json<TerminalEventPage>(prefix + '/traces/' + encodeURIComponent(id) + '/terminal-events' + query, { signal })
+    },
     async artifact(id: string, signal?: AbortSignal) {
       const response = await send(prefix + '/artifacts/' + encodeURIComponent(id), { signal })
       const disposition = response.headers.get('Content-Disposition') ?? ''
