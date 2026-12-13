@@ -135,6 +135,12 @@ footer { margin-top: 14px; color: var(--muted); display: flex; align-items: cent
   border-radius: 6px; padding: 8px 10px; font-size: 13px; overflow-wrap: anywhere;
 }
 .match > div { flex: 1; min-width: 0; }
+.review-results { width: 100%; display: grid; gap: 8px; border-top: 1px solid var(--border); padding-top: 14px; }
+.review-group { display: grid; gap: 5px; padding: 6px 0; font-size: 13px; }
+.review-heading, .review-interval { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; }
+.review-heading span, .review-interval span + span { color: var(--muted); font-size: 12px; }
+.review-heading button { margin-left: auto; }
+.review-interval { justify-content: space-between; font-variant-numeric: tabular-nums; }
 .icon-button {
   display: grid; place-items: center; width: 34px; height: 34px; border: 0;
   border-radius: 6px; color: var(--accent); background: transparent;
