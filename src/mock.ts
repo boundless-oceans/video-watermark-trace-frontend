@@ -1,6 +1,7 @@
 import {
   createApi, hasSupportedVideoExtension, maxUploadBytes, type Account, type Asset,
-  type EmbedResult, type Fetcher, type Job, type JobInput, type Permission, type TerminalEventPage, type TraceRecord,
+  type EmbedResult, type Fetcher, type InvestigationReview, type Job, type JobInput,
+  type Permission, type TerminalEventPage, type TraceRecord,
 } from './api'
 import { fetchDemoVideo } from './demo-video'
 
@@ -91,6 +92,31 @@ registerTrace(demoEmbed, 'asset_demo_source', now - 9 * 60_000, now - 8 * 60_000
 registerTrace({ ...demoEmbed, trace_id: demoNoWriteTraceId, artifact_id: 'artifact_demo_no_write' },
   'asset_demo_no_write', now - 4 * 60_000, now - 3 * 60_000, account)
 
+function demoReview(scenario: Scenario, candidate: string): InvestigationReview {
+  const review: InvestigationReview = { research_only: true, additional_trace_ids: [], review_intervals: [] }
+  if (scenario === 'not_detected') return review
+
+  if (scenario === 'inconclusive') {
+    review.additional_trace_ids.push(demoTraceId)
+    review.review_intervals.push({
+      trace_id: demoTraceId, first_sample_ms: 80, last_sample_ms: 320, regular_hits: 0, short_hits: 1,
+    })
+    return review
+  }
+
+  review.review_intervals.push({
+    trace_id: candidate, first_sample_ms: 400, last_sample_ms: 1300, regular_hits: 2, short_hits: 3,
+  })
+  if (scenario === 'candidate_found') {
+    review.additional_trace_ids.push(demoNoWriteTraceId)
+    review.review_intervals.push(
+      { trace_id: demoNoWriteTraceId, first_sample_ms: 1200, last_sample_ms: 2100, regular_hits: 0, short_hits: 2 },
+      { trace_id: candidate, first_sample_ms: 2200, last_sample_ms: 2900, regular_hits: 1, short_hits: 2 },
+    )
+  }
+  return review
+}
+
 function resolveJob(job: NonNullable<ReturnType<typeof jobs.get>>): Job {
   if (job.value.status === 'succeeded' || job.value.status === 'failed') return job.value
   const elapsed = Date.now() - job.started
@@ -114,7 +140,9 @@ function resolveJob(job: NonNullable<ReturnType<typeof jobs.get>>): Job {
   const scenario = scenarios.get(job.input.asset_id) ?? 'candidate_found'
   if (scenario === 'failed') {
     job.value = { job_id, type: 'extract', status: 'failed', progress: null, result: null,
-      error: { code: 'media_decode_failed', message: '无法解码演示样本，请更换文件后重试。' } }
+      error: job.input.experimental_review
+        ? { code: 'processing_failed', message: '无法获取复核所需的采样时间。' }
+        : { code: 'media_decode_failed', message: '无法解码演示样本，请更换文件后重试。' } }
     return job.value
   }
   const candidate = scenario === 'unregistered' ? 'trace_demo_unregistered' : demoTraceId
@@ -123,6 +151,7 @@ function resolveJob(job: NonNullable<ReturnType<typeof jobs.get>>): Job {
     result: {
       decode_status,
       matches: decode_status === 'candidate_found' ? [{ trace_id: candidate, start_ms: 400, end_ms: 2900 }] : [],
+      ...(job.input.experimental_review && { review: demoReview(scenario, candidate) }),
     } }
   return job.value
 }
@@ -142,10 +171,12 @@ function readJobInput(body: RequestInit['body']): JobInput | null {
     return null
   }
   if (!input || typeof input.asset_id !== 'string' || !input.asset_id) return null
-  const { type, asset_id, visible_watermark } = input
-  const allowedKeys = type === 'embed' ? ['type', 'asset_id', 'visible_watermark'] : ['type', 'asset_id']
+  const { type, asset_id, visible_watermark, experimental_review } = input
+  const allowedKeys = ['type', 'asset_id', type === 'embed' ? 'visible_watermark' : 'experimental_review']
   if (Object.keys(input).some((key) => !allowedKeys.includes(key))) return null
-  if (type === 'extract') return { type, asset_id }
+  if (type === 'extract' && (experimental_review === undefined || typeof experimental_review === 'boolean')) {
+    return { type, asset_id, experimental_review: experimental_review ?? false }
+  }
   if (type === 'embed' && (visible_watermark === undefined || typeof visible_watermark === 'boolean')) {
     return { type, asset_id, visible_watermark: visible_watermark ?? false }
   }

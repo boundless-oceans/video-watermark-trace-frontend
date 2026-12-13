@@ -17,8 +17,8 @@ export type Recording = {
 export type RecordingCatalog = { recordings: Recording[] }
 export type JobType = 'embed' | 'extract'
 export type JobInput =
-  | { type: 'embed'; asset_id: string; visible_watermark?: boolean }
-  | { type: 'extract'; asset_id: string; visible_watermark?: never }
+  | { type: 'embed'; asset_id: string; visible_watermark?: boolean; experimental_review?: never }
+  | { type: 'extract'; asset_id: string; visible_watermark?: never; experimental_review?: boolean }
 export type JobStatus = 'queued' | 'running' | 'succeeded' | 'failed'
 export type PlaybackState = {
   session_id: string
@@ -33,9 +33,22 @@ export type JobError = { code: string; message: string }
 type ApiErrorResponse = { error: JobError }
 export type EmbedResult = { artifact_id: string; artifact_expires_at: string; trace_id: string }
 export type Match = { trace_id: string; start_ms: number | null; end_ms: number | null }
+export type ReviewInterval = {
+  trace_id: string
+  first_sample_ms: number
+  last_sample_ms: number
+  regular_hits: number
+  short_hits: number
+}
+export type InvestigationReview = {
+  research_only: true
+  additional_trace_ids: string[]
+  review_intervals: ReviewInterval[]
+}
 export type ExtractResult = {
   decode_status: 'candidate_found' | 'not_detected' | 'inconclusive'
   matches: Match[]
+  review?: InvestigationReview
 }
 export type Job = { job_id: string; progress: number | null } & (
   | { type: JobType; status: 'queued' | 'running'; result: null; error: null }
