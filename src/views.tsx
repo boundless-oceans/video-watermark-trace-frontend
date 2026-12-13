@@ -6,7 +6,7 @@ import {
 import {
   ApiError, hasSupportedVideoExtension, maxUploadBytes, supportedVideoExtensions,
   type ApiClient, type Asset, type Job, type JobInput, type JobType, type Recording,
-  type TerminalEvent, type TerminalEventPage, type TraceRecord,
+  type InvestigationReview, type ReviewInterval, type TerminalEvent, type TerminalEventPage, type TraceRecord,
 } from './api'
 import { fetchDemoVideo } from './demo-video'
 import { demoDownloadAt, demoNoWriteTraceId, demoTerminalEvents, demoTraceId, setDemoScenario, type JobEntry, type Scenario } from './mock'
@@ -50,9 +50,46 @@ function timeRange(start: number | null, end: number | null) {
   return seconds(start) + ' – ' + seconds(end)
 }
 
-export function JobResult({ api, job, demo = true, onTrace, canTrace }: {
+function ReviewResults({ review, onTrace, demo }: {
+  review: InvestigationReview
+  onTrace?: (id: string) => void
+  demo: boolean
+}) {
+  const groups = new Map<string, ReviewInterval[]>()
+  for (const interval of review.review_intervals) {
+    const intervals = groups.get(interval.trace_id)
+    if (intervals) intervals.push(interval)
+    else groups.set(interval.trace_id, [interval])
+  }
+  const additional = new Set(review.additional_trace_ids)
+  for (const id of additional) {
+    if (!groups.has(id)) groups.set(id, [])
+  }
+
+  return <section className="review-results" aria-label="实验性复核">
+    <h3>实验性复核{demo && '（模拟）'}</h3>
+    {groups.size === 0 ? <p>复核完成，未发现候选编号。</p> : <>
+      <p className="muted">时段取自样本的首末命中采样点，剪辑边界需人工核对。命中次数仅供参考。</p>
+      {[...groups].map(([id, intervals]) => <div key={id} className="review-group">
+        <div className="review-heading">
+          <strong className="mono">{id}</strong>
+          <span>{additional.has(id) ? '短窗口新增' : '常规候选'}</span>
+          {onTrace && <button className="text-button" onClick={() => onTrace(id)}>查档</button>}
+        </div>
+        {intervals.map((interval, index) => <div className="review-interval" key={index}>
+          <span>{(interval.first_sample_ms / 1000).toFixed(3)}
+            {interval.last_sample_ms !== interval.first_sample_ms && ' – ' + (interval.last_sample_ms / 1000).toFixed(3)} 秒</span>
+          <span>常规窗口 {interval.regular_hits} 次 · 短窗口 {interval.short_hits} 次</span>
+        </div>)}
+      </div>)}
+    </>}
+  </section>
+}
+
+export function JobResult({ api, job, demo = true, onTrace, canTrace, reviewRequested }: {
   api: ApiClient
   job: Job
+  reviewRequested?: boolean
   demo?: boolean
   onTrace?: (id: string) => void
   canTrace?: boolean
@@ -135,8 +172,9 @@ export function JobResult({ api, job, demo = true, onTrace, canTrace }: {
 
   const result = job.result
   return <section className="result-block">
+    {(reviewRequested || result.review) && <h3>常规提取</h3>}
     <Status job={job} />
-    {result.decode_status === 'not_detected' && <p>当前样本未检出水印，可尝试提交更长或更清晰的片段。</p>}
+    {result.decode_status === 'not_detected' && !result.review && <p>当前样本未检出水印，可尝试提交更长或更清晰的片段。</p>}
     {result.decode_status === 'inconclusive' && <p>当前片段不足以确认编号，需要结合其他样本核对。</p>}
     {result.matches.map((match, index) => <div className="match" key={index}>
       <Fingerprint size={22} />
@@ -146,6 +184,8 @@ export function JobResult({ api, job, demo = true, onTrace, canTrace }: {
     {result.matches.length > 0 && <p className="muted">
       {demo && '候选编号及片段位置来自模拟结果。'}身份与分发记录以查档结果和人工核对为准。
     </p>}
+    {result.review && <ReviewResults review={result.review} demo={demo} onTrace={canTrace ? onTrace : undefined} />}
+    {reviewRequested && !result.review && <Notice error>缺少复核结果，请核对后端 API 和 Worker 版本。</Notice>}
   </section>
 }
 
@@ -191,6 +231,7 @@ export function TaskForm({ api, type, demo = true, onJob, onTrace, allowed, canT
   const [loadingCatalog, setLoadingCatalog] = useState(false)
   const catalogRequest = useRef<AbortController | null>(null)
   const [visible, setVisible] = useState(false)
+  const [reviewRequested, setReviewRequested] = useState(false)
   const [scenario, setScenario] = useState<Scenario>('candidate_found')
   const [dragging, setDragging] = useState(false)
   const [loadingDemo, setLoadingDemo] = useState(false)
@@ -298,7 +339,8 @@ export function TaskForm({ api, type, demo = true, onJob, onTrace, allowed, canT
       }
       if (signal.aborted) return
       if (read && demo) setDemoScenario(attempt.asset.asset_id, scenario)
-      attempt.input ??= read ? { type: 'extract', asset_id: attempt.asset.asset_id }
+      attempt.input ??= read
+        ? { type: 'extract', asset_id: attempt.asset.asset_id, ...(reviewRequested && { experimental_review: true }) }
         : { type: 'embed', asset_id: attempt.asset.asset_id, visible_watermark: visible }
       if (!attempt.location) {
         setRequestStage('submit')
@@ -406,10 +448,15 @@ export function TaskForm({ api, type, demo = true, onJob, onTrace, allowed, canT
         {demo && !file && <button type="button" className="text-button demo-select" disabled={locked} onClick={() => void useDemo()}>
           {loadingDemo ? '载入中…' : '使用演示录像'} <ArrowRight size={16} />
         </button>}
-        {read ? demo && <label className="form-option"><span>模拟提取结果</span>
+        {read && demo && <label className="form-option"><span>模拟提取结果</span>
           <select disabled={locked} value={scenario} onChange={(event) => {
             setScenario(event.target.value as Scenario); clearResult()
           }}>{Object.entries(scenarioOptions).map(([key, label]) => <option value={key} key={key}>{label}</option>)}</select>
+        </label>}
+        {read ? <label className="form-option switch-option">
+          <strong>实验性复核</strong>
+          <input type="checkbox" role="switch" className="switch" checked={reviewRequested} disabled={locked}
+            onChange={(event) => { setReviewRequested(event.target.checked); clearResult() }} />
         </label> : <label className="form-option switch-option">
           <strong>叠加显性水印</strong>
           <input type="checkbox" role="switch" className="switch" checked={visible} disabled={locked}
@@ -431,7 +478,8 @@ export function TaskForm({ api, type, demo = true, onJob, onTrace, allowed, canT
       {statusInterrupted && <Notice error>
         {issue}{job ? '以下是上次查询的状态。' : '任务已受理。'}可以继续查询。
       </Notice>}
-      {job ? <JobResult key={job.job_id} api={api} job={job} demo={demo} onTrace={onTrace} canTrace={canTrace} />
+      {job ? <JobResult key={job.job_id} api={api} job={job} demo={demo} onTrace={onTrace} canTrace={canTrace}
+        reviewRequested={read && reviewRequested} />
         : !statusInterrupted && <p className="empty" role="status">{waitingLabel ?? (read
           ? '提交样本后显示候选编号。' : '导出完成后显示溯源编号和下载入口。')}</p>}
       {!demo && job && <p className="muted job-reference">任务编号 <span className="mono">{job.job_id}</span></p>}
