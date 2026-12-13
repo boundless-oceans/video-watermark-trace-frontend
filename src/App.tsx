@@ -55,7 +55,7 @@ function Dashboard({ entries, navigate, onDetail }: {
           <tbody>
             {visible.map((entry) => <tr key={entry.job.job_id}>
               <td><div className="table-file"><span><FileVideo size={16} /></span><strong title={entry.filename}>{entry.filename}</strong></div></td>
-              <td>{jobLabels[entry.job.type]}</td><td><Status job={entry.job} /></td>
+              <td>{jobLabels[entry.job.type]}</td><td><Status job={entry.job} showReview /></td>
               <td className="table-date">{formatDate(entry.submittedAt)}</td>
               <td><button className="text-button detail-link" onClick={() => onDetail(entry)}>详情 <ChevronRight size={14} /></button></td>
             </tr>)}

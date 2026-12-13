@@ -25,11 +25,15 @@ export const jobLabels = { embed: '加水印导出', extract: '样本提取' }
 const jobStates = { queued: '排队中', running: '处理中', succeeded: '已完成', failed: '处理失败' }
 const decodeLabels = { candidate_found: '发现候选编号', not_detected: '未检出水印', inconclusive: '无法确认' }
 
-export function Status({ job }: { job: Job }) {
+export function Status({ job, showReview = false }: { job: Job; showReview?: boolean }) {
   const hasDecode = job.status === 'succeeded' && job.type === 'extract'
-  return <span className={['status', hasDecode ? job.result.decode_status : job.status].join(' ')}>
-    <i />{hasDecode ? decodeLabels[job.result.decode_status] : jobStates[job.status]}
-  </span>
+  const additionalCount = hasDecode && showReview ? job.result.review?.additional_trace_ids.length : 0
+  return <>
+    <span className={['status', hasDecode ? job.result.decode_status : job.status].join(' ')}>
+      <i />{hasDecode ? decodeLabels[job.result.decode_status] : jobStates[job.status]}
+    </span>
+    {additionalCount ? <div className="review-summary">复核新增 {additionalCount} 个候选</div> : null}
+  </>
 }
 
 export function Notice({ children, error = false }: { children: ReactNode; error?: boolean }) {
@@ -83,6 +87,7 @@ function ReviewResults({ review, onTrace, demo }: {
         </div>)}
       </div>)}
     </>}
+    {groups.size < 2 && <p className="muted">短片段可能漏检，仍需人工核对是否存在拼接。</p>}
   </section>
 }
 
