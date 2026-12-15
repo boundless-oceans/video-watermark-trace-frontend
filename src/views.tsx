@@ -25,9 +25,22 @@ export const jobLabels = { embed: '加水印导出', extract: '样本提取' }
 const jobStates = { queued: '排队中', running: '处理中', succeeded: '已完成', failed: '处理失败' }
 const decodeLabels = { candidate_found: '发现候选编号', not_detected: '未检出水印', inconclusive: '无法确认' }
 
+function isValidReview(review: InvestigationReview | undefined): review is InvestigationReview {
+  return review?.research_only === true
+    && Array.isArray(review.additional_trace_ids)
+    && review.additional_trace_ids.every(id => typeof id === 'string' && id.length > 0)
+    && Array.isArray(review.review_intervals)
+    && review.review_intervals.every(interval =>
+      typeof interval?.trace_id === 'string' && interval.trace_id.length > 0
+      && [interval.first_sample_ms, interval.last_sample_ms, interval.regular_hits, interval.short_hits]
+        .every(value => Number.isSafeInteger(value) && value >= 0)
+      && interval.first_sample_ms <= interval.last_sample_ms)
+}
+
 export function Status({ job, showReview = false }: { job: Job; showReview?: boolean }) {
   const hasDecode = job.status === 'succeeded' && job.type === 'extract'
-  const additionalCount = hasDecode && showReview ? job.result.review?.additional_trace_ids.length : 0
+  const additionalCount = hasDecode && showReview && isValidReview(job.result.review)
+    ? job.result.review.additional_trace_ids.length : 0
   return <>
     <span className={['status', hasDecode ? job.result.decode_status : job.status].join(' ')}>
       <i />{hasDecode ? decodeLabels[job.result.decode_status] : jobStates[job.status]}
@@ -176,10 +189,12 @@ export function JobResult({ api, job, demo = true, onTrace, canTrace, reviewRequ
   }
 
   const result = job.result
+  const review = isValidReview(result.review) ? result.review : undefined
+  const showReview = reviewRequested || result.review !== undefined
   return <section className="result-block">
-    {(reviewRequested || result.review) && <h3>常规提取</h3>}
+    {showReview && <h3>常规提取</h3>}
     <Status job={job} />
-    {result.decode_status === 'not_detected' && !result.review && <p>当前样本未检出水印，可尝试提交更长或更清晰的片段。</p>}
+    {result.decode_status === 'not_detected' && !showReview && <p>当前样本未检出水印，可尝试提交更长或更清晰的片段。</p>}
     {result.decode_status === 'inconclusive' && <p>当前片段不足以确认编号，需要结合其他样本核对。</p>}
     {result.matches.map((match, index) => <div className="match" key={index}>
       <Fingerprint size={22} />
@@ -189,8 +204,10 @@ export function JobResult({ api, job, demo = true, onTrace, canTrace, reviewRequ
     {result.matches.length > 0 && <p className="muted">
       {demo && '候选编号及片段位置来自模拟结果。'}身份与分发记录以查档结果和人工核对为准。
     </p>}
-    {result.review && <ReviewResults review={result.review} demo={demo} onTrace={canTrace ? onTrace : undefined} />}
-    {reviewRequested && !result.review && <Notice error>缺少复核结果，请核对后端 API 和 Worker 版本。</Notice>}
+    {review && <ReviewResults review={review} demo={demo} onTrace={canTrace ? onTrace : undefined} />}
+    {showReview && !review && <Notice error>
+      {result.review == null ? '缺少复核结果' : '复核结果格式异常'}，请核对后端 API 和 Worker 版本。
+    </Notice>}
   </section>
 }
 
